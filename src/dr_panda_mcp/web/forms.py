@@ -217,6 +217,12 @@ TYPE_SPECS: dict[str, TypeSpec] = {
             Field("port", "端口", "int", default=6379),
             Field("db", "DB", "int", default=0),
             Field(
+                "allowed_dbs",
+                "允许切换的 DB（一行一个；空=仅默认 DB）",
+                "list",
+                help="默认 DB 始终可用；这里只追加允许切换的 DB。",
+            ),
+            Field(
                 "protocol",
                 "协议版本（RESP）",
                 "select",
@@ -661,6 +667,23 @@ def _cross_validate(
     if spec.type == "elasticsearch" and options.get("ca_pem") and not options.get("verify_tls"):
         errors["verify_tls"] = "配置 CA 证书时必须保持 TLS 校验开启"
     if spec.type == "redis":
+        db = options.get("db")
+        if isinstance(db, int) and not 0 <= db <= 65_535:
+            errors["db"] = "DB 必须在 0–65535 之间"
+        raw_allowed = options.get("allowed_dbs") or []
+        parsed_allowed: list[int] = []
+        for line in raw_allowed:
+            try:
+                value = int(str(line).strip())
+            except (TypeError, ValueError):
+                errors["allowed_dbs"] = "允许的 DB 必须是整数，一行一个"
+                break
+            if not 0 <= value <= 65_535:
+                errors["allowed_dbs"] = "DB 必须在 0–65535 之间"
+                break
+            parsed_allowed.append(value)
+        else:
+            options["allowed_dbs"] = sorted(set(parsed_allowed))
         username = str(options.get("username") or "").strip()
         if username and not _secret_present(
             existing, secrets_set, secrets_clear, "password"

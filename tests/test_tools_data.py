@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -146,12 +147,16 @@ class FakeRedis:
     async def close_client(self, client):
         return None
 
-    async def inspect(self, client, target, *, key, limit, byte_limit):
-        self.calls.append(("inspect", {"key": key, "limit": limit, "byte_limit": byte_limit}))
+    async def inspect(self, client, target, *, key, limit, byte_limit, db=None):
+        self.calls.append(
+            ("inspect", {"key": key, "limit": limit, "byte_limit": byte_limit, "db": db})
+        )
         return {"key": key, "type": "string", "ttl": -1, "value": "v"}
 
-    async def scan(self, client, target, *, pattern, count, cursor):
-        self.calls.append(("scan", {"pattern": pattern, "count": count, "cursor": cursor}))
+    async def scan(self, client, target, *, pattern, count, cursor, db=None):
+        self.calls.append(
+            ("scan", {"pattern": pattern, "count": count, "cursor": cursor, "db": db})
+        )
         return ["pay:1", "pay:2"], 7
 
     async def info(self, client, target, *, section):
@@ -490,9 +495,106 @@ async def test_redis_get_scan_info_slowlog(
     slowlog = await _call(runtime, "redis_slowlog", {"target": "db-redis"})
 
     assert get["rows"][0]["value"] == "v"
+    assert get["rows"][0]["db"] == 0
+    assert get["stats"]["db"] == 0
     assert scan["returned"] == 2 and scan["stats"]["cursor"] == 7
+    assert scan["stats"]["db"] == 0
     assert info["stats"]["redis_version"] == "7.0"
+    assert info["stats"]["db"] == 0
+    assert any("INFO keyspace is server-wide" in note for note in info["notes"])
     assert slowlog["rows"][0]["id"] == 1
+    assert any(call[1].get("db") == 0 for call in redis.calls if call[0] in {"inspect", "scan"})
+
+
+async def test_redis_per_call_db_scope(
+    runtime: Runtime, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _setup(runtime)
+    await _target(
+        runtime,
+        "redis",
+        "db-redis-multi",
+        {
+            "host": "127.0.0.1",
+            "port": 6379,
+            "db": 7,
+            "allowed_dbs": [0, 7],
+            "key_prefix": "pay:",
+            "max_rows": 10,
+            "max_bytes": 102400,
+            "timeout_s": 15,
+        },
+    )
+    redis = FakeRedis()
+    _patch(monkeypatch, redis=redis)
+
+    get7 = await _call(
+        runtime, "redis_get", {"target": "db-redis-multi", "key": "pay:1"}
+    )
+    get0 = await _call(
+        runtime, "redis_get", {"target": "db-redis-multi", "key": "pay:1", "db": 0}
+    )
+    scan0 = await _call(
+        runtime, "redis_scan", {"target": "db-redis-multi", "pattern": "pay:*", "db": 0}
+    )
+    denied = await _error(
+        runtime,
+        "redis_get",
+        {"target": "db-redis-multi", "key": "pay:1", "db": 8},
+    )
+    invalid = await _error(
+        runtime,
+        "redis_scan",
+        {"target": "db-redis-multi", "pattern": "pay:*", "db": -1},
+    )
+
+    assert get7["stats"]["db"] == 7
+    assert get0["stats"]["db"] == 0
+    assert scan0["stats"]["db"] == 0
+    assert redis.calls[0][1]["db"] == 7
+    assert redis.calls[1][1]["db"] == 0
+    assert errors.SCOPE_DENIED in denied
+    assert errors.INVALID_ARGUMENT in invalid
+
+
+async def test_redis_audit_records_resolved_db(
+    runtime: Runtime, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _setup(runtime)
+    _patch(monkeypatch, redis=FakeRedis())
+
+    await _call(runtime, "redis_get", {"target": "db-redis", "key": "pay:1"})
+
+    rows, _total = await runtime.store.list_audit(
+        since=datetime(2000, 1, 1, tzinfo=UTC)
+    )
+    row = next(item for item in rows if item.tool == "redis_get")
+    assert '"db": 0' in (row.summary or "")
+
+
+async def test_redis_empty_result_hint_includes_db(
+    runtime: Runtime, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _setup(runtime)
+    redis = FakeRedis()
+
+    async def empty_inspect(client, target, *, key, limit, byte_limit, db=None):
+        return {"key": key, "type": "none", "ttl": -2, "value": None, "db": db}
+
+    async def empty_scan(client, target, *, pattern, count, cursor, db=None):
+        return [], 0
+
+    redis.inspect = empty_inspect  # type: ignore[method-assign]
+    redis.scan = empty_scan  # type: ignore[method-assign]
+    _patch(monkeypatch, redis=redis)
+
+    get = await _call(runtime, "redis_get", {"target": "db-redis", "key": "pay:1"})
+    scan = await _call(runtime, "redis_scan", {"target": "db-redis", "pattern": "pay:*"})
+
+    assert get["stats"]["db"] == 0
+    assert any("Key not found in DB 0" in note for note in get["notes"])
+    assert scan["stats"]["db"] == 0
+    assert any("No keys matched in DB 0" in note for note in scan["notes"])
 
 
 async def test_redis_scope_and_scan_limit(

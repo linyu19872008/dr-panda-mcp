@@ -59,17 +59,20 @@ class _RedisClient:
                 except OSError:
                     pass
 
-    def _client(self):
+    def _client(self, db: int | None = None):
         try:
             import redis.asyncio as redis_async
         except ImportError as exc:  # pragma: no cover - 依赖缺失路径
             raise errors.UpstreamUnavailable(errors.missing_client_message("redis")) from exc
         options = self.target.options
+        selected_db = (
+            int(options.get("db", 0)) if db is None else int(db)
+        )
         kwargs: dict[str, Any] = {
             "host": options.get("host", "127.0.0.1"),
             "port": int(options.get("port", 6379)),
             "password": self.target.secret.get("password") or None,
-            "db": int(options.get("db", 0)),
+            "db": selected_db,
             "socket_connect_timeout": base.timeout_seconds(self.target),
             "socket_timeout": base.timeout_seconds(self.target),
             "decode_responses": True,
@@ -90,8 +93,8 @@ class _RedisClient:
                 kwargs["ssl_keyfile"] = self._key_path
         return redis_async.Redis(**kwargs)
 
-    async def _run(self, operation):
-        client = self._client()
+    async def _run(self, operation, *, db: int | None = None):
+        client = self._client(db)
         try:
             return await base.run_with_timeout(
                 operation(client), base.timeout_seconds(self.target)
@@ -112,7 +115,9 @@ class _RedisClient:
     async def ping(self) -> None:
         await self._run(lambda client: client.ping())
 
-    async def inspect(self, key: str, limit: int, byte_limit: int) -> dict[str, Any]:
+    async def inspect(
+        self, key: str, limit: int, byte_limit: int, *, db: int | None = None
+    ) -> dict[str, Any]:
         async def operation(client):
             require(redis_guard.check_redis("TYPE", [key]))
             kind = await client.type(key)
@@ -153,10 +158,10 @@ class _RedisClient:
                 value = await client.hscan(key, 0, count=count)
             return {"key": key, "type": kind, "ttl": ttl, "value": base.to_jsonable(value)}
 
-        return await self._run(operation)
+        return await self._run(operation, db=db)
 
     async def scan(
-        self, pattern: str, count: int, cursor: int
+        self, pattern: str, count: int, cursor: int, *, db: int | None = None
     ) -> tuple[list[str], int]:
         async def operation(client):
             require(
@@ -169,7 +174,7 @@ class _RedisClient:
             )
             return sorted(keys), int(next_cursor)
 
-        return await self._run(operation)
+        return await self._run(operation, db=db)
 
     async def info(self, section: str | None) -> dict[str, Any]:
         async def operation(client):
@@ -236,8 +241,9 @@ class RedisConnector:
         key: str,
         limit: int,
         byte_limit: int,
+        db: int | None = None,
     ) -> dict[str, Any]:
-        return await client.inspect(key, limit, byte_limit)
+        return await client.inspect(key, limit, byte_limit, db=db)
 
     async def scan(
         self,
@@ -247,8 +253,9 @@ class RedisConnector:
         pattern: str,
         count: int,
         cursor: int,
+        db: int | None = None,
     ) -> tuple[list[str], int]:
-        return await client.scan(pattern, count, cursor)
+        return await client.scan(pattern, count, cursor, db=db)
 
     async def info(
         self, client: _RedisClient, target: Target, *, section: str | None

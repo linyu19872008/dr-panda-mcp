@@ -262,6 +262,19 @@ def test_redis_client_protocol(
     assert captured["db"] == 0
 
 
+def test_redis_client_accepts_per_call_db(monkeypatch: pytest.MonkeyPatch) -> None:
+    captured: dict[str, Any] = {}
+    _fake_redis_package(monkeypatch, captured)
+    target = make_target(
+        type_="redis",
+        options={"host": "127.0.0.1", "port": 6379, "db": 7, "allowed_dbs": [0, 7]},
+    )
+
+    redis_module.connector.create_client(target)._client(db=0)
+
+    assert captured["db"] == 0
+
+
 @pytest.mark.parametrize("configured", ["4", "resp2", "abc"])
 def test_redis_client_rejects_invalid_protocol(
     monkeypatch: pytest.MonkeyPatch, configured: str
@@ -296,7 +309,7 @@ async def test_redis_hello_error_gets_resp2_hint(
 ) -> None:
     client = redis_module.connector.create_client(_redis_target())
     fake = _FailingPingClient("unknown command 'HELLO'")
-    monkeypatch.setattr(client, "_client", lambda: fake)
+    monkeypatch.setattr(client, "_client", lambda db=None: fake)
 
     with pytest.raises(errors.UpstreamUnavailable) as excinfo:
         await client.ping()
@@ -312,7 +325,7 @@ async def test_redis_other_errors_keep_wrapped_prefix(
 ) -> None:
     client = redis_module.connector.create_client(_redis_target())
     fake = _FailingPingClient("boom")
-    monkeypatch.setattr(client, "_client", lambda: fake)
+    monkeypatch.setattr(client, "_client", lambda db=None: fake)
 
     with pytest.raises(errors.UpstreamUnavailable) as excinfo:
         await client.ping()
@@ -325,7 +338,7 @@ async def test_redis_inspect_bounded_and_unbounded(
 ) -> None:
     fake = _FakeRedis()
     client = redis_module.connector.create_client(_redis_target())
-    monkeypatch.setattr(client, "_client", lambda: fake)
+    monkeypatch.setattr(client, "_client", lambda db=None: fake)
 
     string_row = await client.inspect("pay:1", limit=10, byte_limit=1024)
     assert string_row["value"] == "v"
@@ -532,7 +545,7 @@ async def test_redis_string_over_byte_limit_is_rejected(
     fake = _FakeRedis()
     fake.value = "x" * 100
     client = redis_module.connector.create_client(_redis_target())
-    monkeypatch.setattr(client, "_client", lambda: fake)
+    monkeypatch.setattr(client, "_client", lambda db=None: fake)
 
     with pytest.raises(errors.GuardRejected) as excinfo:
         await client.inspect("pay:1", limit=10, byte_limit=50)

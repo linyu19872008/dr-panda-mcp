@@ -98,6 +98,14 @@ def scope_details(target: Target) -> list[ScopeDetail]:
     """把授权范围拆成「标签 + 具体值」，只读目录用（不返回任何密钥）。"""
     details: list[ScopeDetail] = []
     if target.type == "redis":
+        db = str(target.options.get("db") or 0)
+        details.append(ScopeDetail("默认 DB", (db,)))
+        allowed = target.options.get("allowed_dbs") or []
+        extra = tuple(
+            str(item) for item in allowed if str(item).strip() and str(item) != db
+        )
+        if extra:
+            details.append(ScopeDetail("可切换 DB", extra))
         prefix = str(target.options.get("key_prefix") or "").strip()
         details.append(
             ScopeDetail("key 前缀", (prefix,) if prefix else (), unlimited=not prefix)
@@ -186,8 +194,15 @@ def _scope(target: Target) -> tuple[str, dict[str, Any]]:
         source = "{count} 个库" if kind == "mongo" else "{count} 个索引"
         return (source, {"count": len(items)}) if items else ("未授权", {})
     if kind == "redis":
+        db = options.get("db") or 0
+        allowed = options.get("allowed_dbs") or []
+        extra = [str(item) for item in allowed if str(item).strip() and str(item) != str(db)]
+        if extra:
+            return ("DB {db} · {count} 个可切换 DB", {"db": db, "count": len(extra)})
         prefix = options.get("key_prefix")
-        return ("前缀 {prefix}", {"prefix": prefix}) if prefix else ("全部 key", {})
+        if prefix:
+            return ("DB {db} · 前缀 {prefix}", {"db": db, "prefix": prefix})
+        return ("DB {db}", {"db": db})
     if kind == "gitlab":
         items = options.get("allowed_projects") or []
         return ("{count} 个项目", {"count": len(items)}) if items else ("未授权", {})

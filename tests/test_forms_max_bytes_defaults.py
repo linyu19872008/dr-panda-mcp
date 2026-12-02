@@ -58,3 +58,38 @@ def test_max_bytes_ceiling_controls_form_range_and_validation() -> None:
     assert errors.get("max_bytes") is None
     assert draft is not None
     assert draft.options["max_bytes"] == 5_242_880
+
+
+def test_redis_allowed_dbs_are_parsed_and_validated() -> None:
+    from dr_panda_mcp.web import forms
+
+    payload = {
+        "type": "redis",
+        "name": "redis-scope",
+        "enabled": "on",
+        "host": "127.0.0.1",
+        "port": "6379",
+        "db": "7",
+        "allowed_dbs": "0\n7\n7",
+        "protocol": "2",
+        "key_prefix": "pay:",
+    }
+    draft, errors, _values = forms.parse_form(
+        payload,
+        spec=forms.TYPE_SPECS["redis"],
+        mode="create",
+        environments=[],
+    )
+    assert not errors
+    assert draft is not None
+    assert draft.options["db"] == 7
+    assert draft.options["allowed_dbs"] == [0, 7]
+
+    bad, bad_errors, _values = forms.parse_form(
+        {**payload, "allowed_dbs": "0\nnot-a-db"},
+        spec=forms.TYPE_SPECS["redis"],
+        mode="create",
+        environments=[],
+    )
+    assert bad is None
+    assert "allowed_dbs" in bad_errors

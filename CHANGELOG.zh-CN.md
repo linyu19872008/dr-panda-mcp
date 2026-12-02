@@ -6,6 +6,25 @@
 
 ## [Unreleased]
 
+## [1.15.0] - 2026-12-02
+
+### 新增
+
+- Redis target 新增 `allowed_dbs`（额外允许切换的 DB；留空=仅默认 `db`）。`redis_get` / `redis_scan` 支持可选 `db`，并按 target 授权范围校验。
+- Redis 结果与 stats 增加实际 `db`；`redis_get` / `redis_scan` 空结果会说明查的是哪个 DB，以及如何切换。
+- `redis_info` 回显当前连接 DB，并提示 `keyspace` 是服务端全局信息，不代表当前连接库。
+- Redis 读操作的审计 summary 记录实际 `db`，复盘时能区分 `db0` 与 `db7`。
+
+### 变更
+
+- Redis 目标表单/列表 scope 同时展示默认 DB、可切换 DB 与 key 前缀。
+- README（中/英）补充默认 DB / `allowed_dbs` 模型及 keyspace 说明。
+
+### 修复
+
+- 之前 Redis 空结果无法从工具输出或审计判断实际查了哪个 DB，容易被误读为“默认查 DB0”；现在显式回显。
+- 不再需要从 `INFO keyspace` 反推当前 DB。
+
 ## [1.14.0] - 2026-12-02
 
 ### 新增
