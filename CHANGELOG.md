@@ -6,6 +6,37 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-02
+
+### Added
+
+- Audit request-context columns (`client_ip`, `user_agent`, `token_id`, `returned`, `request_id`, `bytes`, `truncated`) and indexes (migration `0016`), populated from one request context shared by logs, tools, auth and config changes.
+- `auth.login`, `auth.logout`, `auth.token_failed` and `target.probe` audit events; failed logins record the attempted username, source IP and request id without the password.
+- Audit page: source IP, token, request id, returned rows, bytes, truncation, 90-day range, advanced filters (request id / IP / tool / blocked-only), same-request events and copy-request-id.
+- Log redaction for `accessToken`, tokens, passwords, secrets, Authorization/Cookie headers, JSON credentials and URL userinfo; `httpx`/`httpcore` reduced to WARNING.
+- Trusted-proxy support via `DR_PANDA_TRUSTED_PROXIES`; only trusted `X-Forwarded-For` values become `client_ip`.
+- CLS search auto-splits ranges wider than one 24h window (up to 3 windows / 48h by default) and returns merged, deduplicated rows with split metadata; analysis queries and context/offset paging are not split.
+- Nacos v1 config reads truncate oversized content with `truncated`/`bytes`/notes instead of failing as upstream-unavailable; v3 JSON gives an actionable limit error.
+- Settings `target_max_bytes_ceiling` and `cls_max_request_minutes` (migration `0017`), wired into the target form and CLS tool.
+
+### Changed
+
+- Audit page result card is full-width and wraps long error codes; successful tool calls no longer show a dash as an error code.
+- `base.max_bytes` now permits target limits up to 10MB, bounded by the system ceiling; Nacos/CLS limits are configurable instead of hard-coded.
+- Missing English translations fall back to the source text in production and log once; `DR_PANDA_I18N_STRICT=1` keeps CI strict.
+
+### Fixed
+
+- English `/targets` raised `KeyError: missing English translation: 全部` and returned 500.
+- Auth failures are no longer labeled "blocked"; only guard/scope/token/rate-limit errors use the blocked style.
+- CLS 24h rejection for legitimate 24.5h searches is replaced with automatic splitting and an actionable error when the range is too wide.
+- Oversized Nacos configs and CLS windows no longer surface as generic upstream failures.
+
+### Migrations
+
+- `0016_audit_context` adds nullable audit context/result columns and indexes.
+- `0017_query_limits` seeds `target_max_bytes_ceiling` and `cls_max_request_minutes`.
+
 ## [1.13.0] - 2026-11-23
 
 ### Added

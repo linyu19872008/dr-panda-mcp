@@ -9,6 +9,7 @@ from fastmcp import FastMCP
 
 from dr_panda_mcp import errors
 from dr_panda_mcp.connectors import get_connector
+from dr_panda_mcp.connectors.base import Truncation
 from dr_panda_mcp.runtime import Runtime
 from dr_panda_mcp.store.protocol import Target
 from dr_panda_mcp.tools.base import (
@@ -98,13 +99,20 @@ def register_nacos_tools(server: FastMCP, runtime: Runtime) -> None:
             started = time.monotonic()
             connector = get_connector("nacos")
             client = await runtime.catalog.client(tgt, connector)
-            content = await connector.config(
+            config = await connector.config(
                 client,
                 tgt,
                 namespace=namespace,
                 group=group,
                 data_id=data_id,
             )
+            notes = []
+            if config.truncated:
+                notes.append(
+                    f"Config content exceeded the target byte limit "
+                    f"({config.limit} bytes) and was truncated; raise max_bytes "
+                    f"on this target or the system ceiling target_max_bytes_ceiling."
+                )
             return finish(
                 tgt,
                 summary=f"Nacos config {data_id}",
@@ -114,10 +122,17 @@ def register_nacos_tools(server: FastMCP, runtime: Runtime) -> None:
                         "data_id": data_id,
                         "group": group or None,
                         "namespace": namespace or None,
-                        "content": content,
+                        "content": config.content,
+                        "content_truncated": config.truncated,
                     }
                 ],
-                stats={"bytes": len(content.encode("utf-8"))},
+                stats={"bytes": config.size, "max_bytes": config.limit},
+                truncation=(
+                    Truncation(reason="bytes", limit=config.limit)
+                    if config.truncated
+                    else None
+                ),
+                notes=notes,
             )
 
         return await run_tool(

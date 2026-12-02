@@ -1,13 +1,17 @@
 """Web i18n：语言解析、Cookie 与翻译函数。
 
 英文是默认 UI 语言；``zh-Hans`` 通过 catalog 覆盖。模板/表单先用中文源文案
-过渡，再逐步改为英文源；英文缺翻译时直接报错，禁止回退中文源。
+过渡，再逐步改为英文源。
+
+生产环境缺翻译时回退源文案并告警，避免因为一个标签 500；测试/开发可用
+``DR_PANDA_I18N_STRICT=1`` 让缺翻译直接报错，把问题拦在 CI 里。
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -85,6 +89,16 @@ def _load_catalog(locale: str) -> dict[str, str]:
 
 
 _CATALOGS = {code: _load_catalog(code) for code in SUPPORTED_LOCALES}
+_MISSING_TRANSLATIONS_LOGGED: set[str] = set()
+
+
+def _strict_i18n() -> bool:
+    return os.environ.get("DR_PANDA_I18N_STRICT", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
 
 
 def _translate_label(label: str, catalog: dict[str, str]) -> str:
@@ -123,7 +137,7 @@ def _dynamic_english(source: str, catalog: dict[str, str]) -> str | None:
 
 
 def t(source: str, **params: Any) -> str:
-    """翻译源文案；en 默认返回源，zh-Hans 查 catalog，缺失回退源。"""
+    """翻译源文案；缺翻译时严格模式报错，生产回退源文案并告警。"""
     locale = current_locale()
     catalog = _CATALOGS.get(locale, {})
     template = catalog.get(source)
@@ -135,8 +149,16 @@ def t(source: str, **params: Any) -> str:
             template = _dynamic_english(source, catalog)
     if template is None:
         if locale == "en":
-            # 英文是默认语言：缺翻译时不能静默回退中文源文案。
-            raise KeyError(f"missing English translation: {source}")
+            if _strict_i18n():
+                # 测试/开发：缺翻译直接失败，避免回归被静默吞掉。
+                raise KeyError(f"missing English translation: {source}")
+            if source not in _MISSING_TRANSLATIONS_LOGGED:
+                _MISSING_TRANSLATIONS_LOGGED.add(source)
+                logger.warning(
+                    "missing translation: locale=%s source=%r; falling back to source",
+                    locale,
+                    source,
+                )
         template = source
     try:
         return template.format(**params) if params else template

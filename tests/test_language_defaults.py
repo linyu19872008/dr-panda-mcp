@@ -99,6 +99,17 @@ def test_default_docs_are_english_and_chinese_docs_are_isolated() -> None:
     assert (ROOT / "docs" / "zh-CN" / "README.md").is_file()
 
 
-def test_missing_english_translation_does_not_fallback_to_chinese() -> None:
+def test_missing_english_translation_falls_back_by_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("DR_PANDA_I18N_STRICT", raising=False)
+    with use_locale("en"):
+        assert t("这条文案没有英文翻译") == "这条文案没有英文翻译"
+
+
+def test_missing_english_translation_raises_in_strict_mode(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DR_PANDA_I18N_STRICT", "1")
     with use_locale("en"), pytest.raises(KeyError):
         t("这条文案没有英文翻译")

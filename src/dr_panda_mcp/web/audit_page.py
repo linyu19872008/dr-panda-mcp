@@ -13,7 +13,7 @@ from fastmcp import FastMCP
 from starlette.requests import Request
 from starlette.responses import HTMLResponse
 
-from dr_panda_mcp import auth
+from dr_panda_mcp import auth, errors
 from dr_panda_mcp.runtime import Runtime
 from dr_panda_mcp.web import render
 
@@ -22,6 +22,7 @@ RANGES = (
     ("24h", "近 24 小时", timedelta(hours=24)),
     ("7d", "近 7 天", timedelta(days=7)),
     ("30d", "近 30 天", timedelta(days=30)),
+    ("90d", "近 90 天", timedelta(days=90)),
 )
 ACTIONS = (
     ("environment.create", "新建环境"),
@@ -35,7 +36,11 @@ ACTIONS = (
     ("target.disable", "停用目标"),
     ("target.delete", "删除目标"),
     ("target.test", "测试连接"),
+    ("target.probe", "测试草稿连接"),
     ("tool.call", "工具调用"),
+    ("auth.login", "登录"),
+    ("auth.logout", "退出登录"),
+    ("auth.token_failed", "Token 认证失败"),
     ("settings.update", "修改配置"),
     ("user.mcp_token_create", "生成 Token"),
     ("user.mcp_token_delete", "删除 Token"),
@@ -47,6 +52,8 @@ ACTIONS = (
 )
 ANALYST_ACTIONS = (
     ("tool.call", "工具调用"),
+    ("auth.login", "登录"),
+    ("auth.logout", "退出登录"),
     ("user.mcp_token_create", "生成 Token"),
     ("user.mcp_token_delete", "删除 Token"),
     ("user.password_change", "修改密码"),
@@ -61,6 +68,16 @@ def action_label(code: str) -> str:
 
 _RANGE_KEYS = {key: delta for key, _label, delta in RANGES}
 _OUTCOMES = frozenset({"ok", "failed"})
+_SECURITY_CODES = frozenset(
+    {
+        errors.DANGEROUS_OPERATION,
+        errors.GUARD_REJECTED,
+        errors.SCOPE_DENIED,
+        "TOKEN_INVALID",
+        "TOKEN_EXPIRED",
+        "RATE_LIMITED",
+    }
+)
 # 与 tools.base.build_tool_summary 的格式对应。params 用非贪婪匹配，
 # 这样末尾的 params_truncated=1 不会被吞进参数正文；env 在早期版本里没有，做成可选。
 _TOOL_SUMMARY = re.compile(
@@ -198,6 +215,10 @@ def _href(
     env: str,
     q: str,
     outcome: str = "",
+    request_id: str = "",
+    client_ip: str = "",
+    tool: str = "",
+    error_group: str = "",
     page: int | None = None,
 ) -> str:
     params: list[tuple[str, str]] = []
@@ -211,11 +232,37 @@ def _href(
         params.append(("q", q))
     if outcome:
         params.append(("outcome", outcome))
+    if request_id:
+        params.append(("request_id", request_id))
+    if client_ip:
+        params.append(("client_ip", client_ip))
+    if tool:
+        params.append(("tool", tool))
+    if error_group:
+        params.append(("error_group", error_group))
     if page and page > 1:
         params.append(("page", str(page)))
     if not params:
         return "/audit"
     return "/audit?" + urlencode(params)
+
+
+def _request_from_summary(summary: str) -> str:
+    match = re.search(r"\brequest=([0-9a-f]{4,16})\b", summary)
+    return match.group(1) if match else ""
+
+
+def _prefix_from_summary(summary: str) -> str:
+    match = re.search(r"\bprefix=(\S+)", summary)
+    return match.group(1) if match else ""
+
+
+def _token_label(token_id: int | None, prefix: str) -> str:
+    if token_id is not None and prefix:
+        return f"#{token_id} · {prefix}"
+    if token_id is not None:
+        return f"#{token_id}"
+    return prefix
 
 
 def register_audit_routes(server: FastMCP, runtime: Runtime) -> None:
@@ -249,6 +296,12 @@ def register_audit_routes(server: FastMCP, runtime: Runtime) -> None:
         outcome = params.get("outcome", "")
         if outcome not in _OUTCOMES:
             outcome = ""
+        request_id = _clean(params.get("request_id", ""), 16)
+        client_ip = _clean(params.get("client_ip", ""), 45)
+        tool = _clean(params.get("tool", ""), 64)
+        error_group = params.get("error_group", "")
+        security_only = error_group == "security"
+        error_codes = _SECURITY_CODES if security_only else None
         try:
             page = int(params.get("page", "1"))
         except ValueError:
@@ -267,6 +320,10 @@ def register_audit_routes(server: FastMCP, runtime: Runtime) -> None:
                 target_name=q or None,
                 actor=actor,
                 outcome=outcome or None,
+                request_id=request_id or None,
+                client_ip=client_ip or None,
+                tool=tool or None,
+                error_codes=error_codes,
                 offset=(page_no - 1) * PAGE_SIZE,
                 limit=PAGE_SIZE,
             )
@@ -286,6 +343,17 @@ def register_audit_routes(server: FastMCP, runtime: Runtime) -> None:
             # 旧行没有 outcome，按摘要解析兜底；新行直接信任落库结果。
             if row.outcome in _OUTCOMES:
                 result = row.outcome
+            request_value = (
+                row.request_id or detail.get("request") or _request_from_summary(summary)
+            )
+            returned_value = (
+                row.returned if row.returned is not None else detail.get("returned")
+            )
+            detail_error = detail.get("error") or ""
+            error_code = row.error_code or (
+                detail_error if detail_error not in {"", "-"} else ""
+            )
+            token_prefix = detail.get("prefix") or _prefix_from_summary(summary)
             view_rows.append(
                 {
                     "at": row.created_at,
@@ -299,10 +367,29 @@ def register_audit_routes(server: FastMCP, runtime: Runtime) -> None:
                     "result": result,
                     "result_error": result_error,
                     "error_detail": row.error_detail,
+                    "client_ip": row.client_ip or "",
+                    "user_agent": row.user_agent or "",
+                    "token_id": row.token_id,
+                    "token_label": _token_label(row.token_id, token_prefix),
+                    "request_id": request_value,
+                    "returned": returned_value,
+                    "elapsed_ms": (
+                        row.elapsed_ms
+                        if row.elapsed_ms is not None
+                        else detail.get("elapsed_ms")
+                    ),
+                    "bytes": row.bytes,
+                    "truncated": row.truncated,
+                    "error_code": error_code,
+                    "security_blocked": error_code in _SECURITY_CODES,
                 }
             )
         default_action = "tool.call" if analyst else ""
-        filtered = range_key != "24h" or bool(env or q or outcome) or action != default_action
+        filtered = (
+            range_key != "24h"
+            or bool(env or q or outcome or request_id or client_ip or tool or security_only)
+            or action != default_action
+        )
         response = render.render(
             "audit.html",
             request=request,
@@ -319,7 +406,15 @@ def register_audit_routes(server: FastMCP, runtime: Runtime) -> None:
                     "label": label,
                     "active": key == range_key,
                     "href": _href(
-                        range_key=key, action=action, env=env, q=q, outcome=outcome
+                        range_key=key,
+                        action=action,
+                        env=env,
+                        q=q,
+                        outcome=outcome,
+                        request_id=request_id,
+                        client_ip=client_ip,
+                        tool=tool,
+                        error_group=error_group,
                     ),
                 }
                 for key, label, _delta in RANGES
@@ -330,6 +425,11 @@ def register_audit_routes(server: FastMCP, runtime: Runtime) -> None:
             env=env,
             q=q,
             outcome=outcome,
+            request_id=request_id,
+            client_ip=client_ip,
+            tool=tool,
+            error_group=error_group,
+            security_only=security_only,
             filtered=filtered,
             prev_href=_href(
                 range_key=range_key,
@@ -337,6 +437,10 @@ def register_audit_routes(server: FastMCP, runtime: Runtime) -> None:
                 env=env,
                 q=q,
                 outcome=outcome,
+                request_id=request_id,
+                client_ip=client_ip,
+                tool=tool,
+                error_group=error_group,
                 page=page - 1,
             ),
             next_href=_href(
@@ -345,6 +449,10 @@ def register_audit_routes(server: FastMCP, runtime: Runtime) -> None:
                 env=env,
                 q=q,
                 outcome=outcome,
+                request_id=request_id,
+                client_ip=client_ip,
+                tool=tool,
+                error_group=error_group,
                 page=page + 1,
             ),
         )

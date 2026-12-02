@@ -88,6 +88,13 @@ class AuditEntry:
     tool: str | None = None
     elapsed_ms: int | None = None
     error_code: str | None = None
+    client_ip: str | None = None
+    user_agent: str | None = None
+    token_id: int | None = None
+    returned: int | None = None
+    request_id: str | None = None
+    bytes: int | None = None
+    truncated: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -103,6 +110,13 @@ class AuditRecord:
     tool: str | None = None
     elapsed_ms: int | None = None
     error_code: str | None = None
+    client_ip: str | None = None
+    user_agent: str | None = None
+    token_id: int | None = None
+    returned: int | None = None
+    request_id: str | None = None
+    bytes: int | None = None
+    truncated: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -126,6 +140,8 @@ class Settings:
     default_target_timeout_s: int = 15
     default_target_max_rows: int = 100
     default_target_max_bytes: int = 102_400
+    target_max_bytes_ceiling: int = 1_048_576
+    cls_max_request_minutes: int = 2880
     audit_cleanup_interval_minutes: int = 60
     catalog_max_clients: int = 32
     backup_keep_count: int = 20
@@ -178,6 +194,10 @@ class ConfigStore(Protocol):
         actor: str | None = None,
         actions: tuple[str, ...] | None = None,
         outcome: str | None = None,
+        request_id: str | None = None,
+        client_ip: str | None = None,
+        tool: str | None = None,
+        error_codes: tuple[str, ...] | None = None,
         offset: int = 0,
         limit: int = 50,
     ) -> tuple[list[AuditRecord], int]: ...

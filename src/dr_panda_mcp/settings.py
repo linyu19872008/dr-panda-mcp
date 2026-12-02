@@ -64,6 +64,29 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
         "新建目标表单的默认 max_bytes；既有目标仍使用各自配置。",
     ),
     SettingSpec(
+        "target_max_bytes_ceiling",
+        "target_defaults",
+        "单次响应上限（系统）",
+        "字节",
+        1_048_576,
+        4096,
+        10_485_760,
+        "下一次保存目标",
+        "目标 max_bytes 不能超过该值；调大前评估内存与单次响应体积。",
+    ),
+    SettingSpec(
+        "cls_max_request_minutes",
+        "runtime",
+        "CLS 单次查询最大跨度",
+        "分钟",
+        2880,
+        60,
+        10080,
+        "下一次工具调用",
+        "允许 from/to 的最大跨度；单窗口仍受 target.max_window_minutes 限制，超出会自动拆分。",
+        "查询窗口",
+    ),
+    SettingSpec(
         "target_max_concurrency",
         "runtime",
         "每 target 并发上限",
@@ -303,6 +326,7 @@ def target_form_defaults(current: Settings) -> dict[str, int]:
         "timeout_s": current.default_target_timeout_s,
         "max_rows": current.default_target_max_rows,
         "max_bytes": current.default_target_max_bytes,
+        "max_bytes_ceiling": current.target_max_bytes_ceiling,
     }
 
 
@@ -327,6 +351,8 @@ async def load(store: ConfigStore) -> Settings:
         default_target_timeout_s=values["default_target_timeout_s"],
         default_target_max_rows=values["default_target_max_rows"],
         default_target_max_bytes=values["default_target_max_bytes"],
+        target_max_bytes_ceiling=values["target_max_bytes_ceiling"],
+        cls_max_request_minutes=values["cls_max_request_minutes"],
         audit_cleanup_interval_minutes=values["audit_cleanup_interval_minutes"],
         catalog_max_clients=values["catalog_max_clients"],
         backup_keep_count=values["backup_keep_count"],

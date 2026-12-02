@@ -37,22 +37,11 @@ def check_cls(
 
     normalized: dict[str, Any] = {"action": action, "request": dict(request)}
     if action == "search_log":
-        start = _parse_time(request.get("from"))
-        end = _parse_time(request.get("to"))
-        if start is None or end is None:
-            return guard_rejected(
-                "cls.time_window_required",
-                "log search requires a from / to time window "
-                "(ISO-8601, year between 2000 and 2100)",
-            )
-        if end < start:
-            return guard_rejected("cls.invalid_window", "to must not be earlier than from")
-        for label, moment in (("from", start), ("to", end)):
-            if moment.year < 2000 or moment.year > 2100:
-                return guard_rejected(
-                    "cls.invalid_timestamp",
-                    f"{label} year {moment.year} is out of range; use ISO-8601 between 2000 and 2100",
-                )
+        window = parse_search_window(request)
+        if not window.allowed:
+            return window
+        start = window.normalized["from"]
+        end = window.normalized["to"]
         limit = forbidden.CLS_MAX_WINDOW
         if max_window_minutes is not None:
             limit = min(limit, timedelta(minutes=max(int(max_window_minutes), 1)))
@@ -65,6 +54,27 @@ def check_cls(
         normalized.update({"from": start, "to": end})
 
     return allow(normalized)
+
+
+def parse_search_window(request: Mapping[str, Any]) -> Decision:
+    """只校验 from/to 的格式与先后，不施加单窗口上限；供自动拆分使用。"""
+    start = _parse_time(request.get("from"))
+    end = _parse_time(request.get("to"))
+    if start is None or end is None:
+        return guard_rejected(
+            "cls.time_window_required",
+            "log search requires a from / to time window "
+            "(ISO-8601, year between 2000 and 2100)",
+        )
+    if end < start:
+        return guard_rejected("cls.invalid_window", "to must not be earlier than from")
+    for label, moment in (("from", start), ("to", end)):
+        if moment.year < 2000 or moment.year > 2100:
+            return guard_rejected(
+                "cls.invalid_timestamp",
+                f"{label} year {moment.year} is out of range; use ISO-8601 between 2000 and 2100",
+            )
+    return allow({"from": start, "to": end})
 
 
 def _parse_time(value: Any) -> datetime | None:

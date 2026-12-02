@@ -5,6 +5,7 @@ from typing import Any
 import pytest
 from fastmcp import Client
 
+from dr_panda_mcp.connectors.nacos import NacosConfig
 from dr_panda_mcp.runtime import Runtime
 from dr_panda_mcp.server import create_server
 from dr_panda_mcp.store.protocol import SecretPatch, TargetDraft
@@ -31,7 +32,9 @@ class FakeNacos:
 
     async def config(self, client, target, **kwargs):
         self.calls.append("config")
-        return "hello: world"
+        return NacosConfig(
+            content="hello: world", truncated=False, limit=1024, size=12
+        )
 
     async def services(self, client, target, **kwargs):
         self.calls.append("services")
@@ -86,6 +89,29 @@ async def test_nacos_tools(runtime: Runtime, monkeypatch: pytest.MonkeyPatch) ->
 
     assert configs["rows"][0]["data_id"] == "demo.yaml"
     assert config["rows"][0]["content"] == "hello: world"
+    assert config["truncated"] is False
     assert services["rows"][0]["service"] == "demo"
     assert instances["rows"][0]["ip"] == "10.0.0.1"
     assert fake.calls == ["configs", "config", "services", "instances"]
+
+
+async def test_nacos_config_reports_truncation(
+    runtime: Runtime, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _setup(runtime)
+    fake = FakeNacos()
+
+    async def truncated_config(client, target, **kwargs):
+        return NacosConfig(content="x" * 100, truncated=True, limit=100, size=5000)
+
+    monkeypatch.setattr(fake, "config", truncated_config)
+    monkeypatch.setattr(nacos_module, "get_connector", lambda _: fake)
+
+    payload = await _call(
+        runtime, "nacos_config", {"target": "nacos-a", "data_id": "demo.yaml"}
+    )
+
+    assert payload["truncated"] is True
+    assert payload["truncation"]["reason"] == "bytes"
+    assert payload["stats"]["bytes"] == 5000
+    assert any("truncated" in note.lower() for note in payload["notes"])

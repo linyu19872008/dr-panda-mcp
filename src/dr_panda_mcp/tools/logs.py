@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import math
 import time
+from datetime import timedelta
 from typing import Annotated, Any
 
 from fastmcp import FastMCP
 from pydantic import Field
 
 from dr_panda_mcp import errors
+from dr_panda_mcp import settings as settings_module
 from dr_panda_mcp.connectors import base as connectors_base
 from dr_panda_mcp.connectors import get_connector
 from dr_panda_mcp.guards import cls as cls_guard
@@ -58,6 +61,34 @@ def _merge_packages(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
             continue
         merged.append(dict(row))
     return merged
+
+
+def _dedupe_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    seen: set[tuple[str, str]] = set()
+    unique: list[dict[str, Any]] = []
+    for row in rows:
+        package_id = row.get("package_id")
+        package_log_id = row.get("package_log_id")
+        if package_id is not None or package_log_id is not None:
+            key = (str(package_id), str(package_log_id))
+        else:
+            key = (str(row.get("time") or ""), str(row.get("content") or ""))
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(row)
+    return unique
+
+
+def _sort_rows(rows: list[dict[str, Any]], sort: str) -> list[dict[str, Any]]:
+    return sorted(
+        rows,
+        key=lambda row: (
+            str(row.get("time") or ""),
+            str(row.get("package_log_id") or ""),
+        ),
+        reverse=sort == "desc",
+    )
 
 
 def _compact_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -121,47 +152,138 @@ def register_logs_tools(server: FastMCP, runtime: Runtime) -> None:
             sort_value = (sort or "desc").strip().lower() or "desc"
             if sort_value not in {"desc", "asc"}:
                 raise errors.InvalidArgument("sort must be 'desc' or 'asc'")
-            max_window = int(tgt.options.get("max_window_minutes", 1440) or 1440)
-            window = require(
-                cls_guard.check_cls(
-                    "search_log",
-                    {"from": from_, "to": to},
-                    max_window_minutes=max_window,
-                )
+            single_window = min(
+                max(int(tgt.options.get("max_window_minutes", 1440) or 1440), 60),
+                1440,
             )
+            try:
+                current = await settings_module.load(runtime.store)
+                max_request = int(current.cls_max_request_minutes)
+            except Exception:  # noqa: BLE001 - 读配置失败时回退默认上限
+                max_request = 2880
+            window = require(
+                cls_guard.parse_search_window({"from": from_, "to": to})
+            )
+            start = window["from"]
+            end = window["to"]
+            total_minutes = (end - start).total_seconds() / 60.0
+            if total_minutes > max_request:
+                raise errors.InvalidArgument(
+                    f"requested time window is {total_minutes:.0f} minutes, "
+                    f"exceeding the configured limit {max_request} minutes",
+                    allowed=[f"{max_request} minutes"],
+                    hint=(
+                        f"narrow from/to to {max_request} minutes or less, or query in "
+                        f"{math.ceil(total_minutes / single_window)} separate windows "
+                        f"(about {single_window // 60}h each)"
+                    ),
+                )
+            windows = max(1, math.ceil(total_minutes / single_window))
+            if windows > 3:
+                raise errors.InvalidArgument(
+                    f"requested time window needs {windows} splits, more than the "
+                    f"allowed 3",
+                    hint=(
+                        "narrow from/to, or raise target max_window_minutes "
+                        "(single-window limit is 24h)"
+                    ),
+                )
+            split = windows > 1
+            if split and (context.strip() or offset or "|" in query):
+                raise errors.InvalidArgument(
+                    "analysis queries, context paging, and offset are not supported "
+                    "when a time range is auto-split",
+                    hint=(
+                        f"narrow the range to one window ({single_window} minutes) "
+                        "or run the windows manually"
+                    ),
+                )
             chosen_topic = ensure_topic(tgt, topic)
             cap = clamp_limit(limit or None, tgt, connectors_base.max_rows(tgt))
             connector = get_connector("cls")
             client = await runtime.catalog.client(tgt, connector)
-            fetched, search_stats = await connector.search_log(
-                client,
-                tgt,
-                topic=chosen_topic,
-                query=query,
-                start=window["from"],
-                end=window["to"],
-                limit=cap + 1,
-                offset=offset,
-                sort=sort_value,
-                context=context,
-            )
+            if not split:
+                require(
+                    cls_guard.check_cls(
+                        "search_log",
+                        {"from": start, "to": end},
+                        max_window_minutes=single_window,
+                    )
+                )
+                fetched, search_stats = await connector.search_log(
+                    client,
+                    tgt,
+                    topic=chosen_topic,
+                    query=query,
+                    start=start,
+                    end=end,
+                    limit=cap + 1,
+                    offset=offset,
+                    sort=sort_value,
+                    context=context,
+                )
+            else:
+                merged: list[dict[str, Any]] = []
+                sub_stats: list[dict[str, Any]] = []
+                delta = timedelta(minutes=single_window)
+                for index in range(windows):
+                    sub_start = start + delta * index
+                    sub_end = min(sub_start + delta, end)
+                    if sub_end <= sub_start:
+                        continue
+                    require(
+                        cls_guard.check_cls(
+                            "search_log",
+                            {"from": sub_start, "to": sub_end},
+                            max_window_minutes=single_window,
+                        )
+                    )
+                    part, part_stats = await connector.search_log(
+                        client,
+                        tgt,
+                        topic=chosen_topic,
+                        query=query,
+                        start=sub_start,
+                        end=sub_end,
+                        limit=cap + 1,
+                        offset=0,
+                        sort=sort_value,
+                        context="",
+                    )
+                    merged.extend(part)
+                    sub_stats.append(part_stats)
+                before = len(merged)
+                fetched = _sort_rows(_dedupe_rows(merged), sort_value)
+                search_stats = {
+                    "mode": "search",
+                    "next_context": None,
+                    "list_over": any(item.get("list_over") for item in sub_stats),
+                    "windows": len(sub_stats),
+                    "merged_rows": before,
+                    "deduped_rows": len(fetched),
+                }
             if merge_packages:
                 fetched = _merge_packages(fetched)
             if compact:
                 fetched = _compact_rows(fetched)
             rows, truncation = trim_rows(fetched, cap)
             notes: list[str] = []
-            window_minutes = (window["to"] - window["from"]).total_seconds() / 60.0
+            if split:
+                notes.append(
+                    f"Requested {total_minutes:.0f} minutes exceeds the single-window "
+                    f"limit {single_window} minutes; split into {windows} window(s), "
+                    "merged and deduplicated. Narrow from/to for more precise results."
+                )
             if (
                 sort_value == "desc"
-                and window_minutes > _WIDE_WINDOW_HINT_MINUTES
+                and total_minutes > _WIDE_WINDOW_HINT_MINUTES
                 and search_stats.get("mode") == "search"
             ):
                 notes.append(
                     "Results are newest-first within a wide window; for a specific "
                     "incident time, shrink from/to around that moment."
                 )
-            if context.strip() and offset:
+            if not split and context.strip() and offset:
                 notes.append(
                     "Both context and offset were set; CLS paging used context and "
                     "ignored offset."
@@ -176,7 +298,13 @@ def register_logs_tools(server: FastMCP, runtime: Runtime) -> None:
                 "list_over": search_stats.get("list_over"),
                 "merge_packages": bool(merge_packages),
                 "compact": bool(compact),
+                "windows": search_stats.get("windows", 1),
+                "requested_minutes": round(total_minutes, 1),
+                "single_window_minutes": single_window,
             }
+            if split:
+                stats["merged_rows"] = search_stats.get("merged_rows")
+                stats["deduped_rows"] = search_stats.get("deduped_rows")
             return finish(
                 tgt,
                 summary=f"SearchLog topic={chosen_topic} query={query[:80]}",
@@ -184,8 +312,8 @@ def register_logs_tools(server: FastMCP, runtime: Runtime) -> None:
                 rows=rows,
                 stats=stats,
                 time_range={
-                    "from": _utc_iso(window["from"]),
-                    "to": _utc_iso(window["to"]),
+                    "from": _utc_iso(start),
+                    "to": _utc_iso(end),
                 },
                 truncation=truncation,
                 notes=notes,

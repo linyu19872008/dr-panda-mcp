@@ -25,7 +25,7 @@ from dr_panda_mcp.connectors import get_connector
 from dr_panda_mcp.guards.protocol import require
 from dr_panda_mcp.masking import redact
 from dr_panda_mcp.runtime import Runtime
-from dr_panda_mcp.store.protocol import ConfigStore, Target
+from dr_panda_mcp.store.protocol import AuditEntry, ConfigStore, Target
 from dr_panda_mcp.web import assets, async_api, clock, forms, i18n, render, theme, views
 from dr_panda_mcp.web.audit_page import register_audit_routes
 from dr_panda_mcp.web.overview import register_overview_routes
@@ -59,6 +59,42 @@ def register_web_routes(server: FastMCP, runtime: Runtime) -> None:
             await store.record_test(target_id, True, None, auth.current_actor())
         except Exception:  # 记录失败不影响保存结果
             logger.warning("保存后记录连接测试结果失败：target=%s", target_id, exc_info=True)
+
+    async def _audit_probe(
+        store: ConfigStore, draft, existing: Target | None, result: dict
+    ) -> None:
+        """探测不写目标配置，但要留审计：谁、在哪个环境、对什么类型、结果如何。"""
+        ok = bool(result.get("ok"))
+        message = str(result.get("message") or "").strip()
+        target_name = (getattr(draft, "name", "") or (existing.name if existing else "") or "-")
+        environment_key = (
+            getattr(draft, "environment_key", "")
+            or (existing.environment_key if existing else "")
+            or None
+        )
+        try:
+            await store.append_audit(
+                AuditEntry(
+                    actor=auth.current_actor(),
+                    action="target.probe",
+                    target_name=target_name,
+                    environment_key=environment_key,
+                    outcome="ok" if ok else "failed",
+                    summary=f"type={getattr(draft, 'type', '')} result={'ok' if ok else 'failed'}",
+                    error_code=(result.get("code") or (None if ok else "PROBE_FAILED")),
+                    error_detail=None if ok else (message or None),
+                    elapsed_ms=int(result.get("duration_ms") or 0),
+                )
+            )
+        except Exception:  # 审计失败不影响探测结果
+            logger.warning("写入探测审计失败：target=%s", target_name, exc_info=True)
+
+    async def _probe_and_audit(
+        store: ConfigStore, draft, existing: Target | None
+    ) -> dict:
+        result = await _test_draft_target(draft, existing)
+        await _audit_probe(store, draft, existing, result)
+        return result
 
     async def _render_targets(
         request: Request,
@@ -198,7 +234,7 @@ def register_web_routes(server: FastMCP, runtime: Runtime) -> None:
             )
         if str(form.get("action", "")) == "test":
             # 兼容旧表单（HTML 回退）：只探测、不保存；新交互走 /targets/probe。
-            result = await _test_draft_target(draft, None)
+            result = await _probe_and_audit(store, draft, None)
             return await _probe_render(
                 request,
                 spec,
@@ -237,7 +273,7 @@ def register_web_routes(server: FastMCP, runtime: Runtime) -> None:
                 message=message,
                 store=store,
             )
-        result = await _test_draft_target(draft, None)
+        result = await _probe_and_audit(store, draft, None)
         if not result.get("ok"):
             return await _probe_render(
                 request,
@@ -299,7 +335,7 @@ def register_web_routes(server: FastMCP, runtime: Runtime) -> None:
                 common_defaults=defaults,
                 store=store,
             )
-        result = await _test_draft_target(draft, None)
+        result = await _probe_and_audit(store, draft, None)
         return await _probe_render(
             request,
             spec,
@@ -333,7 +369,7 @@ def register_web_routes(server: FastMCP, runtime: Runtime) -> None:
                 existing=target,
                 store=store,
             )
-        result = await _test_draft_target(draft, target)
+        result = await _probe_and_audit(store, draft, target)
         return await _probe_render(
             request,
             spec,
@@ -379,7 +415,7 @@ def register_web_routes(server: FastMCP, runtime: Runtime) -> None:
                 store=store,
             )
         if str(form.get("action", "")) == "test":
-            result = await _test_draft_target(draft, target)
+            result = await _probe_and_audit(store, draft, target)
             return await _probe_render(
                 request,
                 spec,
@@ -391,7 +427,7 @@ def register_web_routes(server: FastMCP, runtime: Runtime) -> None:
             )
         probed = False
         if forms.connection_changed(target, draft):
-            result = await _test_draft_target(draft, target)
+            result = await _probe_and_audit(store, draft, target)
             if not result.get("ok"):
                 return await _probe_render(
                     request,
@@ -1360,7 +1396,7 @@ def _probe_failure(
 
 
 async def _test_draft_target(draft, existing: Target | None) -> dict[str, object]:
-    """用草稿配置真实探测一次；不写库、不记录审计。"""
+    """用草稿配置真实探测一次；不写目标配置，审计由 _probe_and_audit 负责。"""
     started = time.monotonic()
     target = _draft_target(draft, existing)
     connector = get_connector(draft.type)

@@ -38,6 +38,20 @@
     <button class="btn btn--secondary" type="submit">{{ t('筛选') }}</button>
   </div>
   {% if filtered %}<a class="link-reset" href="/audit">{{ t('清除筛选') }}</a>{% endif %}
+  <details class="audit-filters__more">
+    <summary>{{ t('更多筛选') }}</summary>
+    <div class="audit-filters__advanced">
+      <input class="input" type="search" name="request_id" value="{{ request_id }}" placeholder="{{ t('请求号') }}" aria-label="{{ t('请求号') }}" autocomplete="off">
+      {% if is_admin %}
+      <input class="input" type="search" name="client_ip" value="{{ client_ip }}" placeholder="{{ t('来源 IP') }}" aria-label="{{ t('来源 IP') }}" autocomplete="off">
+      {% endif %}
+      <input class="input" type="search" name="tool" value="{{ tool }}" placeholder="{{ t('工具') }}" aria-label="{{ t('工具') }}" autocomplete="off">
+      <select class="input input--compact" name="error_group" aria-label="{{ t('错误类型') }}" data-auto-submit-control>
+        <option value="">{{ t('全部错误') }}</option>
+        <option value="security"{% if security_only %} selected{% endif %}>{{ t('只看被拦截') }}</option>
+      </select>
+    </div>
+  </details>
 </form>
 
 {% if rows %}
@@ -52,6 +66,7 @@
         <th scope="col">{{ t('所在环境') }}</th>
         <th scope="col">{{ t('对象') }}</th>
         <th scope="col">{{ t('结果') }}</th>
+        <th scope="col">{{ t('来源') }}</th>
         <th scope="col">{{ t('摘要') }}</th>
       </tr>
     </thead>
@@ -69,9 +84,14 @@
         </td>
         <td data-label="{{ t('对象') }}">{% if row.target_name %}<span class="mono">{{ row.target_name }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
         <td data-label="{{ t('结果') }}" class="cell-result">
-          {% if row.result == 'ok' %}<span class="audit-detail__ok">{{ t('成功') }}</span>
+          {% if row.security_blocked %}<span class="audit-detail__error" title="{{ row.error_code }}">{{ t('已拦截') }}</span>
+          {% elif row.result == 'ok' %}<span class="audit-detail__ok">{{ t('成功') }}</span>
           {% elif row.result == 'failed' %}<span class="audit-detail__error"{% if row.result_error %} title="{{ row.result_error }}"{% endif %}>{{ t('失败') }}</span>
           {% else %}<span class="muted">—</span>{% endif %}
+        </td>
+        <td data-label="{{ t('来源') }}" class="cell-source">
+          {% if row.client_ip %}<span class="mono">{{ row.client_ip }}</span>{% else %}<span class="muted">—</span>{% endif %}
+          {% if row.token_label %}<span class="muted cell-key">{{ row.token_label }}</span>{% endif %}
         </td>
         <td data-label="{{ t('摘要') }}" class="cell-summary cell-fill">
           {% if row.summary %}
@@ -104,18 +124,33 @@
         </span>
         <span>{% if row.target_name %}<span class="mono">{{ row.target_name }}</span>{% else %}—{% endif %}</span>
       </p>
-      {% if row.detail.kind == 'tool' %}
       <dl class="audit-detail__stats">
-        <div><dt>{{ t('返回条数') }}</dt><dd>{{ row.detail.returned }}</dd></div>
-        <div><dt>{{ t('耗时') }}</dt><dd>{{ row.detail.elapsed_ms }} ms</dd></div>
-        <div><dt>{{ t('结果') }}</dt><dd>{% if row.detail.ok %}<span class="audit-detail__ok">{{ t('成功') }}</span>{% else %}<span class="audit-detail__error">{{ t(ERROR_CODE_DISPLAY, code=row.detail.error, label=t(error_label(row.detail.error))) }}</span>{% if row.error_detail %}<span class="audit-detail__error-note">{{ row.error_detail }}</span>{% endif %}{% endif %}</dd></div>
+        <div><dt>{{ t('返回条数') }}</dt><dd>{% if row.returned is not none %}{{ row.returned }}{% else %}<span class="muted">—</span>{% endif %}</dd></div>
+        <div><dt>{{ t('耗时') }}</dt><dd>{% if row.elapsed_ms is not none %}{{ row.elapsed_ms }} ms{% else %}<span class="muted">—</span>{% endif %}</dd></div>
+        {% if row.bytes is not none %}<div><dt>{{ t('字节数') }}</dt><dd>{{ row.bytes }}</dd></div>{% endif %}
+        {% if row.truncated %}<div><dt>{{ t('已截断') }}</dt><dd>{{ t('是') }}</dd></div>{% endif %}
+        <div class="audit-detail__stat--wide"><dt>{{ t('结果') }}</dt><dd>
+          {% if row.security_blocked %}<span class="audit-detail__error">{{ t('已拦截') }}</span>
+          {% elif row.result == 'ok' %}<span class="audit-detail__ok">{{ t('成功') }}</span>
+          {% elif row.result == 'failed' %}<span class="audit-detail__error">{{ t('失败') }}</span>
+          {% else %}<span class="muted">—</span>{% endif %}
+          {% if row.error_code %}<span class="audit-detail__error-note">{{ t(ERROR_CODE_DISPLAY, code=row.error_code, label=t(error_label(row.error_code))) }}</span>{% endif %}
+          {% if row.error_detail %}<span class="audit-detail__error-note">{{ row.error_detail }}</span>{% endif %}
+        </dd></div>
       </dl>
+      <h3>{{ t('来源') }}</h3>
+      <dl class="audit-detail__fields">
+        <div><dt>{{ t('来源 IP') }}</dt><dd class="mono">{{ row.client_ip or '—' }}</dd></div>
+        <div><dt>{{ t('用户代理') }}</dt><dd>{{ row.user_agent or '—' }}</dd></div>
+        <div><dt>{{ t('Token') }}</dt><dd class="mono">{{ row.token_label or '—' }}</dd></div>
+        <div><dt>{{ t('请求号') }}</dt><dd class="mono">{{ row.request_id or '—' }}</dd></div>
+      </dl>
+      {% if row.request_id %}<p class="audit-detail__note"><a href="/audit?request_id={{ row.request_id }}">{{ t('查看同请求事件') }}</a></p>{% endif %}
+      {% if row.detail.kind == 'tool' %}
       <h3>{{ t('调用') }}</h3>
       <dl class="audit-detail__fields">
         <div><dt>{{ t('工具') }}</dt><dd class="mono">{{ row.detail.tool }}</dd></div>
         {% if row.detail.client %}<div><dt>{{ t('客户端') }}</dt><dd>{{ row.detail.client }}</dd></div>{% endif %}
-        {% if row.detail.prefix %}<div><dt>{{ t('凭证前缀') }}</dt><dd class="mono">{{ row.detail.prefix }}</dd></div>{% endif %}
-        {% if row.detail.request %}<div><dt>{{ t('请求号') }}</dt><dd class="mono">{{ row.detail.request }}</dd></div>{% endif %}
       </dl>
       {% with copy_id='audit-copy-' ~ loop.index %}
       {% include "_audit_params.html" %}
@@ -127,6 +162,10 @@
       {% endif %}
       <div class="audit-detail__actions">
         <button class="btn btn--secondary btn--sm" type="button" data-copy-target="audit-copy-{{ loop.index }}" data-copied="{{ t('已复制') }}" data-failed="{{ t('请选中文字后复制') }}" hidden>{{ t('复制') }}</button>
+        {% if row.request_id %}
+        <button class="btn btn--secondary btn--sm" type="button" data-copy-target="audit-request-{{ loop.index }}" data-copied="{{ t('已复制') }}" data-failed="{{ t('请选中文字后复制') }}" hidden>{{ t('复制请求号') }}</button>
+        <pre id="audit-request-{{ loop.index }}" hidden>{{ row.request_id }}</pre>
+        {% endif %}
         <span class="audit-detail__note" data-copy-status role="status"></span>
       </div>
     </div>

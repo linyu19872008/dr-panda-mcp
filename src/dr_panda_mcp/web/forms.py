@@ -32,6 +32,14 @@ TYPE_MAX_BYTES_DEFAULTS = {
 }
 
 
+def _common_high(key: str, high: int, defaults: Mapping[str, int] | None) -> int:
+    if key == "max_bytes" and defaults:
+        ceiling = int(defaults.get("max_bytes_ceiling") or 0)
+        if ceiling > 0:
+            return ceiling
+    return high
+
+
 def _common_default(spec_type: str, key: str, default: Any, defaults: Mapping[str, int] | None) -> Any:
     if key == "max_bytes" and spec_type in TYPE_MAX_BYTES_DEFAULTS:
         # Prefer type-specific default for new nacos/jenkins targets unless the
@@ -543,9 +551,10 @@ def parse_form(
         raw = _raw(form, key)
         values[key] = raw
         configured = _common_default(spec.type, key, default, defaults)
-        parsed, error = _parse_int(raw, low, high)
+        effective_high = _common_high(key, high, defaults)
+        parsed, error = _parse_int(raw, low, effective_high)
         if error:
-            errors[key] = f"{key} 必须是 {low}–{high} 的整数"
+            errors[key] = f"{key} 必须是 {low}–{effective_high} 的整数"
         else:
             options[key] = parsed if parsed is not None else configured
 
@@ -1032,10 +1041,10 @@ def common_rows(
             "label": label,
             "value": values.get(key, str((defaults or {}).get(key, default))),
             "error": errors.get(key),
-            "help": f"默认 {(defaults or {}).get(key, default)}；范围 {low}–{high}",
+            "help": f"默认 {(defaults or {}).get(key, default)}；范围 {low}–{_common_high(key, high, defaults)}",
             "default": (defaults or {}).get(key, default),
             "low": low,
-            "high": high,
+            "high": _common_high(key, high, defaults),
             "unit": COMMON_UNITS[key],
             "gate": key not in PROBE_SKIP_OPTION_KEYS,
         }

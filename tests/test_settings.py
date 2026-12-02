@@ -112,6 +112,7 @@ def test_target_form_defaults_are_derived_from_settings() -> None:
         "timeout_s": 30,
         "max_rows": 50,
         "max_bytes": 8192,
+        "max_bytes_ceiling": 1_048_576,
     }
 
 

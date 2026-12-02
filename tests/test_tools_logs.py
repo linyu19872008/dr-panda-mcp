@@ -201,7 +201,7 @@ async def test_cls_search_envelope_and_truncation(
     assert fake.search_calls[0]["limit"] == 3
 
 
-async def test_cls_search_dangerous_window(
+async def test_cls_search_rejects_window_beyond_configured_limit(
     runtime: Runtime, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     await _create_cls_target(runtime)
@@ -218,11 +218,66 @@ async def test_cls_search_dangerous_window(
                     "query": "level:ERROR",
                     "topic": "logset/app",
                     "from": "2026-01-01T00:00:00Z",
-                    "to": "2026-01-03T00:00:00Z",
+                    "to": "2026-01-04T00:00:00Z",
                 },
             )
 
-    assert errors.DANGEROUS_OPERATION in str(excinfo.value)
+    assert errors.INVALID_ARGUMENT in str(excinfo.value)
+    assert "narrow" in str(excinfo.value).lower()
+    assert fake.search_calls == []
+
+
+async def test_cls_search_auto_splits_48h(
+    runtime: Runtime, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _create_cls_target(runtime, max_rows=10)
+    fake = FakeCLSConnector()
+    _patch_connectors(monkeypatch, fake, FakeGitLabConnector())
+
+    payload = await _call(
+        runtime,
+        "cls_search",
+        {
+            "target": "logs-cls",
+            "query": "level:ERROR",
+            "topic": "logset/app",
+            "from": "2026-01-01T00:00:00Z",
+            "to": "2026-01-03T00:00:00Z",
+        },
+    )
+
+    assert payload["stats"]["windows"] == 2
+    assert payload["stats"]["requested_minutes"] == 2880.0
+    assert len(fake.search_calls) == 2
+    assert payload["time_range"] == {
+        "from": "2026-01-01T00:00:00Z",
+        "to": "2026-01-03T00:00:00Z",
+    }
+    assert any("split into 2" in note for note in payload["notes"])
+
+
+async def test_cls_search_does_not_split_analysis_queries(
+    runtime: Runtime, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _create_cls_target(runtime)
+    fake = FakeCLSConnector()
+    _patch_connectors(monkeypatch, fake, FakeGitLabConnector())
+    server = create_server(runtime.config, runtime)
+
+    async with Client(server) as client:
+        with pytest.raises(ToolError) as excinfo:
+            await client.call_tool(
+                "cls_search",
+                {
+                    "target": "logs-cls",
+                    "query": "level:ERROR | SELECT count(*)",
+                    "topic": "logset/app",
+                    "from": "2026-01-01T00:00:00Z",
+                    "to": "2026-01-02T06:00:00Z",
+                },
+            )
+
+    assert errors.INVALID_ARGUMENT in str(excinfo.value)
     assert fake.search_calls == []
 
 

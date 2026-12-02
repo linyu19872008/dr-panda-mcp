@@ -6,6 +6,37 @@
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-02
+
+### 新增
+
+- 审计请求上下文字段（`client_ip`、`user_agent`、`token_id`、`returned`、`request_id`、`bytes`、`truncated`）与索引（迁移 `0016`），由日志、工具、认证和配置变更共享的同一请求上下文写入。
+- 新增 `auth.login`、`auth.logout`、`auth.token_failed`、`target.probe` 审计事件；登录失败记录尝试用户名、来源 IP 与请求号，不记录口令。
+- 审计页新增来源 IP、Token、请求号、返回条数、字节数、截断状态、近 90 天范围、高级筛选（请求号 / IP / 工具 / 仅看被拦截）、同请求事件与复制请求号。
+- 日志统一脱敏 `accessToken`、Token、口令、密钥、Authorization/Cookie、JSON 凭据与 URL userinfo；`httpx`/`httpcore` 降到 WARNING。
+- 可信代理支持 `DR_PANDA_TRUSTED_PROXIES`；只有可信来源的 `X-Forwarded-For` 才会成为 `client_ip`。
+- CLS 查询超过 24h 单窗口时自动拆分（默认最多 3 段 / 总跨度 48h），合并去重并返回拆分元数据；分析查询与 context/offset 分页不拆分。
+- Nacos v1 大配置改为截断返回 `truncated`/`bytes`/提示，不再报成上游不可用；v3 JSON 返回可操作的提升上限提示。
+- 新增系统配置 `target_max_bytes_ceiling` 与 `cls_max_request_minutes`（迁移 `0017`），接入目标表单与 CLS 工具。
+
+### 变更
+
+- 审计详情结果卡改为全宽并折行长错误码；成功工具调用不再把 `-` 显示成错误码。
+- `base.max_bytes` 允许目标配置到 10MB，并受系统上限约束；Nacos/CLS 上限改为可配置，不再硬编码。
+- 生产环境英文缺翻译回退源文案并只告警一次；`DR_PANDA_I18N_STRICT=1` 保持 CI 严格。
+
+### 修复
+
+- 英文 `/targets` 因 `KeyError: missing English translation: 全部` 返回 500。
+- 认证失败不再标成 “已拦截”；只有 guard/scope/token/限流错误使用拦截样式。
+- 24.5h 等合法 CLS 查询不再被 24h 窗口硬拒，改为自动拆分；超过总跨度时给可操作错误。
+- 超大 Nacos 配置与 CLS 窗口不再表现为泛化的上游失败。
+
+### 迁移
+
+- `0016_audit_context` 增加可空审计上下文字段与索引。
+- `0017_query_limits` 写入 `target_max_bytes_ceiling` 与 `cls_max_request_minutes`。
+
 ## [1.13.0] - 2026-11-23
 
 ### 新增

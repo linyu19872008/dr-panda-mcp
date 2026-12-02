@@ -13,9 +13,10 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse, RedirectResponse
 
-from dr_panda_mcp import auth
+from dr_panda_mcp import auth, request_context
 from dr_panda_mcp import settings as settings_module
 from dr_panda_mcp.runtime import Runtime
+from dr_panda_mcp.store.protocol import AuditEntry
 from dr_panda_mcp.web import async_api, render
 
 logger = logging.getLogger(__name__)
@@ -127,17 +128,26 @@ class AuthMiddleware:
             return
 
         if path == "/mcp" or path.startswith("/mcp/"):
-            principal = await self._bearer_user(request)
+            principal, token_error = await self._bearer_user(request)
             if principal is None:
+                if token_error:
+                    await self._audit_token_failure(token_error)
                 await _unauthorized()(scope, receive, send)
                 return
             _remember_actor(scope, principal.user.username)
+            request_context.update(
+                auth_method="bearer",
+                token_id=principal.token_id,
+                token_name=principal.token_name or "",
+                token_prefix=principal.token_prefix or "",
+            )
             with auth.use_actor(
                 principal.user.username,
                 principal.user,
                 client=auth.ClientIdentity(
                     name=principal.token_name,
                     prefix=principal.token_prefix,
+                    id=principal.token_id,
                 ),
             ):
                 await self.app(scope, receive, send)
@@ -168,6 +178,7 @@ class AuthMiddleware:
 
         user, _payload = session
         _remember_actor(scope, user.username)
+        request_context.update(auth_method="session")
         with auth.use_actor(user.username, user):
             if user.must_change_password and not _password_change_allowed(request):
                 response = _password_gate_response(request)
@@ -179,16 +190,19 @@ class AuthMiddleware:
                 return
             await self.app(scope, receive, send)
 
-    async def _bearer_user(self, request: Request):
+    async def _bearer_user(
+        self, request: Request
+    ) -> tuple[auth.TokenPrincipal | None, str]:
+        """返回 (principal, 失败原因)。没有携带 Bearer 时不写审计，避免扫描器刷表。"""
         header = request.headers.get("authorization", "")
         scheme, _, token = header.partition(" ")
         if scheme.lower() != "bearer" or not token.strip():
-            return None
+            return None, ""
         principal = await auth.authenticate_mcp_token(
             self.runtime.session_factory, auth.hash_token(token.strip())
         )
         if principal is None:
-            return None
+            return None, "TOKEN_INVALID"
         try:
             current = await settings_module.load(self.runtime.store)
         except Exception:
@@ -199,12 +213,31 @@ class AuthMiddleware:
             if created is not None and datetime.now(UTC) - created > timedelta(
                 days=current.mcp_token_ttl_days
             ):
-                return None
+                return None, "TOKEN_EXPIRED"
         try:
             await auth.touch_mcp_token_used(self.runtime.session_factory, principal.token_id)
         except Exception:  # 元数据更新失败不影响已认证的工具调用
             logger.warning("更新 MCP Token 最近使用时间失败", exc_info=True)
-        return principal
+        return principal, ""
+
+    async def _audit_token_failure(self, error_code: str) -> None:
+        detail = {
+            "TOKEN_INVALID": "token not found or user disabled",
+            "TOKEN_EXPIRED": "token ttl exceeded",
+        }.get(error_code)
+        try:
+            await self.runtime.store.append_audit(
+                AuditEntry(
+                    actor="anonymous",
+                    action="auth.token_failed",
+                    outcome="failed",
+                    summary="bearer rejected",
+                    error_code=error_code,
+                    error_detail=detail,
+                )
+            )
+        except Exception:
+            logger.warning("写入 Token 认证失败审计失败：%s", error_code, exc_info=True)
 
     async def _session_user(self, request: Request):
         raw = request.cookies.get(auth.SESSION_COOKIE)

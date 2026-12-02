@@ -28,6 +28,12 @@ ERROR_LABELS: dict[str, str] = {
     errors.STORAGE_UNAVAILABLE: "配置库不可用",
     errors.SECRET_UNAVAILABLE: "密钥不可用",
     errors.INTERNAL: "服务内部错误",
+    "AUTH_FAILED": "认证失败",
+    "TOKEN_INVALID": "Token 无效",
+    "TOKEN_EXPIRED": "Token 已过期",
+    "RATE_LIMITED": "尝试过于频繁",
+    "PROBE_FAILED": "连接测试失败",
+    "CSRF_EXPIRED": "页面已过期",
 }
 
 # 中文源文案；en.json 里给英文用半角括号。
