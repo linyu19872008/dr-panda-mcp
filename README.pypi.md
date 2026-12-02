@@ -15,7 +15,7 @@
 
 # DrPanda MCP
 
-A **read-only MCP service** for production troubleshooting (current **1.14.0**).
+A **read-only MCP service** for production troubleshooting (current **1.15.0**).
 
 Register **10 component types** (MySQL, MongoDB, Elasticsearch, Redis, GitLab, RabbitMQ, Kafka, CLS, Nacos, Jenkins) — addresses, credentials and allowed scope — in a web console. MCP clients such as Cursor, Codex and DeepSeek Harness call `/mcp` over Streamable HTTP; models only use read-only tools by `environment` + `target` name.
 
@@ -121,7 +121,7 @@ Health check:
 
 ```bash
 curl -fsS http://127.0.0.1:8111/healthz
-# {"ok":true,"version":"1.14.0","db":"ok"}
+# {"ok":true,"version":"1.15.0","db":"ok"}
 ```
 
 ### Optional dependencies
@@ -158,7 +158,7 @@ sudo ./scripts/setup.sh service --dir /opt/dr-panda-mcp
 ./scripts/setup.sh start --dir /opt/dr-panda-mcp
 ```
 
-It also supports PyPI installation (`--method pypi --version 1.14.0`), health checks, upgrades and a dedicated `drpanda` systemd user. See [docs/deployment.md](https://github.com/linyu19872008/dr-panda-mcp/blob/main/docs/deployment.md) for details.
+It also supports PyPI installation (`--method pypi --version 1.15.0`), health checks, upgrades and a dedicated `drpanda` systemd user. See [docs/deployment.md](https://github.com/linyu19872008/dr-panda-mcp/blob/main/docs/deployment.md) for details.
 
 ---
 
@@ -320,13 +320,15 @@ Target scope can only narrow the readable boundary:
 - MySQL: databases / tables;
 - MongoDB: databases / collections;
 - Elasticsearch: indices;
-- Redis: key prefixes / command scope;
+- Redis: default DB + optional `allowed_dbs` / key prefixes / command scope;
 - GitLab: projects / branches;
 - RabbitMQ: vhosts / queues;
 - Kafka: topics / partitions;
 - CLS: log topics and time range;
 - Nacos: namespaces/groups plus `data_scope`/`service_scope` (all or selected);
 - Jenkins: jobs, nodes and optional console logs. Nacos 1.x/2.x use v1 OpenAPI and Nacos 3.x uses the v3 client API; the version is auto-detected.
+
+Redis tools use the target's default `db`. Add `allowed_dbs` to authorize extra DBs for the optional `db` argument on `redis_get` / `redis_scan`; empty means the default DB only. `redis_info` keyspace is server-wide, so its `db0`/`db7` entries do not indicate which DB the connection uses.
 
 Target names allow lowercase letters, digits and hyphens only, and are immutable. Secrets are stored encrypted and never echoed in lists.
 

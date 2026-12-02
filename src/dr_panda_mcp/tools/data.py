@@ -45,6 +45,47 @@ def ensure_processlist_allowed(target: Target) -> None:
         )
 
 
+MAX_REDIS_DB = 65_535
+
+
+def _redis_db_value(value: Any, label: str) -> int:
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError) as exc:
+        raise errors.InvalidArgument(f"{label} must be an integer") from exc
+    if not 0 <= parsed <= MAX_REDIS_DB:
+        raise errors.InvalidArgument(
+            f"{label} must be between 0 and {MAX_REDIS_DB}"
+        )
+    return parsed
+
+
+def redis_allowed_dbs(target: Target, default: int) -> list[int]:
+    allowed = {default}
+    raw = target.options.get("allowed_dbs") or []
+    if not isinstance(raw, (list, tuple, set)):
+        raise errors.InvalidArgument("allowed_dbs must be a list of DB numbers")
+    for item in raw:
+        allowed.add(_redis_db_value(item, "allowed_dbs entry"))
+    return sorted(allowed)
+
+
+def ensure_redis_db(target: Target, db: int | None) -> int:
+    """默认使用 target.db；显式 db 必须在 target.allowed_dbs 内（默认库始终可用）。"""
+    default = _redis_db_value(target.options.get("db", 0), "target db")
+    allowed = redis_allowed_dbs(target, default)
+    if db is None:
+        return default
+    chosen = _redis_db_value(db, "db")
+    if chosen not in allowed:
+        raise errors.ScopeDenied(
+            f"database {chosen} is not within the authorized scope of target {target.name}",
+            allowed=[str(item) for item in allowed],
+            hint="use the target default db or an allowed_dbs value",
+        )
+    return chosen
+
+
 def ensure_mongo_collection(target: Target, collection: str) -> str:
     value = (collection or "").strip()
     if not value:
@@ -765,14 +806,19 @@ def register_data_tools(server: FastMCP, runtime: Runtime) -> None:
     # ------------------------------------------------------------------ Redis
     @server.tool(annotations=TOOL_ANNOTATIONS)
     async def redis_get(
-        target: str, key: str, environment: EnvironmentParam = ""
+        target: str,
+        key: str,
+        db: int | None = None,
+        environment: EnvironmentParam = "",
     ) -> dict[str, Any]:
         """Show a single key's type, TTL, and bounded content."""
-        params = {"key": key}
+        params = {"key": key, "db": db}
 
         async def handler(tgt: Target) -> dict[str, Any]:
             started = time.monotonic()
             chosen = ensure_key(tgt, key)
+            chosen_db = ensure_redis_db(tgt, db)
+            params["db"] = chosen_db
             connector = get_connector("redis")
             client = await runtime.catalog.client(tgt, connector)
             row = await connector.inspect(
@@ -781,13 +827,21 @@ def register_data_tools(server: FastMCP, runtime: Runtime) -> None:
                 key=chosen,
                 limit=connectors_base.max_rows(tgt),
                 byte_limit=connectors_base.max_bytes(tgt),
+                db=chosen_db,
             )
+            notes: list[str] = []
+            if row.get("type") == "none":
+                notes.append(
+                    f"Key not found in DB {chosen_db}; if you expected another DB, "
+                    "pass an authorized db or use a target bound to that DB."
+                )
             return finish(
                 tgt,
-                summary=f"GET {chosen}",
+                summary=f"GET {chosen} db={chosen_db}",
                 started=started,
-                rows=[row],
-                stats={"key": chosen, "type": row.get("type")},
+                rows=[{**row, "db": chosen_db}],
+                stats={"key": chosen, "type": row.get("type"), "db": chosen_db},
+                notes=notes,
             )
 
         return await run_tool(
@@ -801,13 +855,16 @@ def register_data_tools(server: FastMCP, runtime: Runtime) -> None:
         pattern: str = "*",
         count: int = 10,
         cursor: int = 0,
+        db: int | None = None,
         environment: EnvironmentParam = "",
     ) -> dict[str, Any]:
         """Scan keys with a cursor (COUNT <= 200; pattern is limited by the key prefix)."""
-        params = {"pattern": pattern, "count": count, "cursor": cursor}
+        params = {"pattern": pattern, "count": count, "cursor": cursor, "db": db}
 
         async def handler(tgt: Target) -> dict[str, Any]:
             started = time.monotonic()
+            chosen_db = ensure_redis_db(tgt, db)
+            params["db"] = chosen_db
             value = (pattern or "*").strip()
             prefix = str(tgt.options.get("key_prefix") or "")
             if prefix and not value.startswith(prefix):
@@ -823,14 +880,26 @@ def register_data_tools(server: FastMCP, runtime: Runtime) -> None:
             connector = get_connector("redis")
             client = await runtime.catalog.client(tgt, connector)
             keys, next_cursor = await connector.scan(
-                client, tgt, pattern=value, count=count, cursor=cursor
+                client, tgt, pattern=value, count=count, cursor=cursor, db=chosen_db
             )
+            notes: list[str] = []
+            if not keys:
+                notes.append(
+                    f"No keys matched in DB {chosen_db}; if you expected another DB, "
+                    "pass an authorized db or use a target bound to that DB."
+                )
             return finish(
                 tgt,
-                summary=f"SCAN {value} COUNT {count}",
+                summary=f"SCAN {value} COUNT {count} db={chosen_db}",
                 started=started,
-                rows=[{"key": item} for item in keys],
-                stats={"cursor": next_cursor, "pattern": value, "count": count},
+                rows=[{"key": item, "db": chosen_db} for item in keys],
+                stats={
+                    "cursor": next_cursor,
+                    "pattern": value,
+                    "count": count,
+                    "db": chosen_db,
+                },
+                notes=notes,
             )
 
         return await run_tool(
@@ -847,16 +916,22 @@ def register_data_tools(server: FastMCP, runtime: Runtime) -> None:
 
         async def handler(tgt: Target) -> dict[str, Any]:
             started = time.monotonic()
+            chosen_db = ensure_redis_db(tgt, None)
+            params["db"] = chosen_db
             require(redis_guard.check_redis("INFO", [section] if section else []))
             connector = get_connector("redis")
             client = await runtime.catalog.client(tgt, connector)
-            stats = await connector.info(client, tgt, section=section or None)
+            stats = dict(await connector.info(client, tgt, section=section or None))
+            stats["db"] = chosen_db
             return finish(
                 tgt,
-                summary=f"INFO {section or 'all'}",
+                summary=f"INFO {section or 'all'} db={chosen_db}",
                 started=started,
                 rows=[],
                 stats=stats,
+                notes=[
+                    f"INFO keyspace is server-wide; the current connection DB is {chosen_db}."
+                ],
             )
 
         return await run_tool(

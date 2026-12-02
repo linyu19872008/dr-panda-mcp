@@ -6,6 +6,25 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.15.0] - 2026-12-02
+
+### Added
+
+- Redis targets gain `allowed_dbs` (additional switchable DBs; empty means the default `db` only). `redis_get` and `redis_scan` accept an optional `db`, validated against the target's authorized DBs.
+- Redis results and stats now include the resolved `db`; empty `redis_get` / `redis_scan` results explain which DB was checked and how to switch.
+- `redis_info` reports the current connection DB and notes that its `keyspace` output is server-wide, not the selected DB.
+- Audit summaries for Redis reads include the resolved `db`, so post-incident reviews can distinguish `db0` from `db7`.
+
+### Changed
+
+- Redis target form/list scope shows the default DB and switchable DBs alongside the key prefix.
+- README (EN/ZH) documents the default DB / `allowed_dbs` model and the keyspace caveat.
+
+### Fixed
+
+- Redis empty results could be misread as "the tool queried DB0" because neither the result nor the audit recorded the selected DB. The current DB is now explicit.
+- Redis analysis no longer has to infer the DB from `INFO keyspace`.
+
 ## [1.14.0] - 2026-12-02
 
 ### Added

@@ -862,5 +862,12 @@
   "Token 无效": "Invalid token",
   "Token 已过期": "Token expired",
   "尝试过于频繁": "Too many attempts",
-  "页面已过期": "Page expired"
+  "页面已过期": "Page expired",
+  "默认 DB": "Default DB",
+  "可切换 DB": "Switchable DBs",
+  "DB {db} · {count} 个可切换 DB": "DB {db} · {count} switchable DB(s)",
+  "DB {db} · 前缀 {prefix}": "DB {db} · prefix {prefix}",
+  "DB {db}": "DB {db}",
+  "允许切换的 DB（一行一个；空=仅默认 DB）": "Switchable DBs (one per line; empty = default DB only)",
+  "默认 DB 始终可用；这里只追加允许切换的 DB。": "The default DB is always available; list additional DBs here."
 }

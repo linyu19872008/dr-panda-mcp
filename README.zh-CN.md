@@ -13,7 +13,7 @@
 
 # DrPanda MCP
 
-面向线上故障排查的**只读 MCP 服务**（当前 **1.14.0**）。
+面向线上故障排查的**只读 MCP 服务**（当前 **1.15.0**）。
 
 在网页里登记 **10 类**排查目标（MySQL、MongoDB、Elasticsearch、Redis、GitLab、RabbitMQ、Kafka、CLS、Nacos、Jenkins）的地址、凭证和允许范围；Cursor / Codex / DeepSeek Harness 等通过 Streamable HTTP 调用 `/mcp`，模型只能按 `environment` + `target` 使用只读工具。
 
@@ -119,7 +119,7 @@ http://127.0.0.1:8111/
 
 ```bash
 curl -fsS http://127.0.0.1:8111/healthz
-# {"ok":true,"version":"1.14.0","db":"ok"}
+# {"ok":true,"version":"1.15.0","db":"ok"}
 ```
 
 ### 可选依赖
@@ -156,7 +156,7 @@ sudo ./scripts/setup.sh service --dir /opt/dr-panda-mcp
 ./scripts/setup.sh start --dir /opt/dr-panda-mcp
 ```
 
-也支持 PyPI 安装（`--method pypi --version 1.14.0`）、健康检查、升级和专用 `drpanda` systemd 用户。详见 [docs/zh-CN/deployment.md](docs/zh-CN/deployment.md)。
+也支持 PyPI 安装（`--method pypi --version 1.15.0`）、健康检查、升级和专用 `drpanda` systemd 用户。详见 [docs/zh-CN/deployment.md](docs/zh-CN/deployment.md)。
 
 ---
 
@@ -312,7 +312,7 @@ agent 停下来问；结果被截断时，要求明确报告，而不是补全�
 - MySQL：库 / 表；
 - MongoDB：库 / 集合；
 - Elasticsearch：索引；
-- Redis：key 前缀 / 命令范围；
+- Redis：默认 DB + 可选 `allowed_dbs` / key 前缀 / 命令范围；
 - GitLab：项目 / 分支；
 - RabbitMQ：vhost / queue；
 - Kafka：topic / partition；
@@ -321,6 +321,8 @@ agent 停下来问；结果被截断时，要求明确报告，而不是补全�
 - Jenkins：Job、节点和可选的构建日志。 Nacos 1.x/2.x 使用 v1 OpenAPI，Nacos 3.x 使用 v3 client API，版本自动探测。
 
 目标名称只允许小写字母、数字和连字符，创建后不可修改。密钥只存密文，列表不回显。
+
+Redis 工具默认使用 target 的 `db`。如需切换 DB，在 `allowed_dbs` 里追加授权，调用 `redis_get` / `redis_scan` 时传可选 `db`；留空表示只允许默认 DB。`redis_info` 的 keyspace 是服务端全局信息，`db0`/`db7` 不代表当前连接使用的 DB。
 
 每个目标可填写最多 512 个字符的 `operator_notes`（排查提示）。`systems_status` 和具体工具结果会完整返回该字段，作为 AI 的咨询性排查建议；它不会改变授权范围、只读规则或闸门判断。不要填写密码、Token 或私钥。
 
