@@ -8,6 +8,7 @@ v3 的配置/服务列表没有等价的 OpenAPI，因此列表按目标配置�
 from __future__ import annotations
 
 import time
+from dataclasses import dataclass
 from typing import Any
 
 import httpx
@@ -17,6 +18,17 @@ from dr_panda_mcp.connectors import base
 from dr_panda_mcp.guards import nacos as nacos_guard
 from dr_panda_mcp.guards.protocol import Decision, require
 from dr_panda_mcp.store.protocol import Target
+
+
+@dataclass(frozen=True)
+class NacosConfig:
+    """一次配置读取的结果；截断只对 v1 纯文本生效（v3 JSON 不能截断）。"""
+
+    content: str
+    truncated: bool
+    limit: int
+    size: int
+
 
 _DEFAULT_GROUP = "DEFAULT_GROUP"
 _TOKEN_TTL_FALLBACK = 1800
@@ -236,6 +248,19 @@ class _NacosClient:
         *,
         list_response: bool = False,
     ) -> httpx.Response:
+        response, _cut = await self._get_raw(
+            path, params, list_response=list_response, truncate=False
+        )
+        return response
+
+    async def _get_raw(
+        self,
+        path: str,
+        params: dict[str, Any] | None = None,
+        *,
+        list_response: bool = False,
+        truncate: bool = False,
+    ) -> tuple[httpx.Response, bool]:
         require(nacos_guard.check_nacos("GET", path))
         client = self._client()
         try:
@@ -250,13 +275,14 @@ class _NacosClient:
                 else base.max_bytes(self.target)
             )
             try:
-                response, _ = await base.stream_http(
+                response, cut = await base.stream_http(
                     client,
                     "GET",
                     path,
                     component="nacos",
                     limit=limit,
                     params=query,
+                    truncate=truncate,
                 )
             except errors.UpstreamUnavailable as exc:
                 text = str(exc)
@@ -267,7 +293,7 @@ class _NacosClient:
                         f"{base.LIST_RESPONSE_MAX_BYTES} bytes)"
                     ) from exc
                 raise
-            return response
+            return response, cut
         except errors.DrPandaError:
             raise
         except Exception as exc:
@@ -437,17 +463,39 @@ class _NacosClient:
         finally:
             await client.aclose()
         if version == "v3":
-            return await self._v3_config(chosen_namespace, chosen_group, chosen_id)
+            try:
+                content = await self._v3_config(chosen_namespace, chosen_group, chosen_id)
+            except errors.UpstreamUnavailable as exc:
+                if "byte limit" in str(exc):
+                    raise errors.UpstreamUnavailable(
+                        f"{exc}; Nacos 3 returns config as JSON, so it cannot be "
+                        "truncated safely; raise the target max_bytes or switch to v1"
+                    ) from exc
+                raise
+            return NacosConfig(
+                content=content,
+                truncated=False,
+                limit=base.max_bytes(self.target),
+                size=len(content.encode("utf-8")),
+            )
 
-        response = await self._get(
+        limit = base.max_bytes(self.target)
+        response, cut = await self._get_raw(
             "/v1/cs/configs",
             {
                 "dataId": chosen_id,
                 "group": chosen_group,
                 "tenant": _tenant(chosen_namespace),
             },
+            truncate=True,
         )
-        return response.text
+        content = response.text
+        return NacosConfig(
+            content=content,
+            truncated=cut,
+            limit=limit,
+            size=len(content.encode("utf-8")),
+        )
 
     async def services(
         self,
@@ -596,7 +644,7 @@ class NacosConnector:
         namespace: str,
         group: str,
         data_id: str,
-    ) -> str:
+    ) -> NacosConfig:
         return await client.config(namespace=namespace, group=group, data_id=data_id)
 
     async def services(

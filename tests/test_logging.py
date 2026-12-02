@@ -128,24 +128,23 @@ def test_summary_carries_the_request_id() -> None:
 
 
 async def test_written_audit_uses_the_active_request_id(runtime: Runtime, caplog) -> None:
-    from dr_panda_mcp.log import _REQUEST_ID
+    from dr_panda_mcp import request_context
 
-    token = _REQUEST_ID.set("ab12cd34")
-    try:
-        with caplog.at_level(logging.INFO, logger="dr_panda_mcp.log"):
-            await write_tool_audit(
-                runtime,
-                tool="mysql_query",
-                name="gift-mysql",
-                environment_key="default",
-                params={"sql": "SELECT 1"},
-                target=None,
-                returned=1,
-                started=0,
-                error_code=None,
-            )
-    finally:
-        _REQUEST_ID.reset(token)
+    with (
+        request_context.use_meta(request_context.RequestMeta(request_id="ab12cd34")),
+        caplog.at_level(logging.INFO, logger="dr_panda_mcp.log"),
+    ):
+        await write_tool_audit(
+            runtime,
+            tool="mysql_query",
+            name="gift-mysql",
+            environment_key="default",
+            params={"sql": "SELECT 1"},
+            target=None,
+            returned=1,
+            started=0,
+            error_code=None,
+        )
 
     rows, _total = await runtime.store.list_audit(since=datetime(2000, 1, 1, tzinfo=UTC))
     assert rows[0].summary.endswith("request=ab12cd34")

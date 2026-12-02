@@ -139,7 +139,10 @@ def create_app(
         allowed_hosts=allowed_hosts,
     )
     if not auth_required:
-        return RequestLogMiddleware(SecurityHeadersMiddleware(app))
+        return RequestLogMiddleware(
+            SecurityHeadersMiddleware(app),
+            trusted_proxies=config.trusted_proxies,
+        )
     return RequestLogMiddleware(
         SecurityHeadersMiddleware(
             NotFoundMiddleware(
@@ -153,7 +156,8 @@ def create_app(
                     )
                 )
             )
-        )
+        ),
+        trusted_proxies=config.trusted_proxies,
     )
 
 

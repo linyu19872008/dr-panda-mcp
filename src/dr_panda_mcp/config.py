@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import ipaddress
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -43,6 +44,7 @@ class Config:
     public_url: str | None = None
     cookie_secure: str = "auto"
     trusted_hosts: tuple[str, ...] = ()
+    trusted_proxies: tuple[str, ...] = ()
 
 
 def load_config(environ: Mapping[str, str] | None = None) -> Config:
@@ -74,6 +76,18 @@ def load_config(environ: Mapping[str, str] | None = None) -> Config:
         for part in env.get("DR_PANDA_TRUSTED_HOSTS", "").split(",")
         if part.strip()
     )
+    trusted_proxies = tuple(
+        part.strip()
+        for part in env.get("DR_PANDA_TRUSTED_PROXIES", "").split(",")
+        if part.strip()
+    )
+    for proxy in trusted_proxies:
+        try:
+            ipaddress.ip_network(proxy, strict=False)
+        except ValueError as exc:
+            raise ConfigError(
+                f"DR_PANDA_TRUSTED_PROXIES must contain IPs or CIDRs; got: {proxy!r}"
+            ) from exc
 
     log_level = env.get("DR_PANDA_LOG_LEVEL", DEFAULT_LOG_LEVEL).strip().upper()
     if log_level not in LOG_LEVELS:
@@ -90,6 +104,7 @@ def load_config(environ: Mapping[str, str] | None = None) -> Config:
         public_url=public_url,
         cookie_secure=cookie_secure,
         trusted_hosts=trusted_hosts,
+        trusted_proxies=trusted_proxies,
     )
 
 

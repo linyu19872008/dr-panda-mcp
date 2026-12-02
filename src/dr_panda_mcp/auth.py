@@ -100,10 +100,11 @@ class TokenPrincipal:
 
 @dataclass(frozen=True)
 class ClientIdentity:
-    """当前 MCP 调用使用的 Token。只保留名称和前缀，不含完整 Token。"""
+    """当前 MCP 调用使用的 Token。只保留 id、名称和前缀，不含完整 Token。"""
 
     name: str | None
     prefix: str | None
+    id: int | None = None
 
 
 COOKIE_SECURE_POLICIES = frozenset({"auto", "always", "never"})

@@ -1242,6 +1242,35 @@ ul {
   align-items: center;
 }
 
+.audit-filters__more {
+  flex-basis: 100%;
+}
+
+.audit-filters__more > summary {
+  width: fit-content;
+  color: var(--accent);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.audit-filters__advanced {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.audit-filters__advanced .input {
+  width: auto;
+  min-width: 11rem;
+  max-width: 20rem;
+}
+
+.table--audit .cell-source {
+  white-space: nowrap;
+  font-size: 13px;
+}
+
 .audit-count {
   margin: 0 0 var(--space-3);
   color: var(--text-muted);
@@ -2935,7 +2964,13 @@ dialog.modal .modal__panel {
 .audit-detail__stats dt,
 .audit-detail__note { color: var(--text-muted); font-size: 12px; }
 
-.audit-detail__stats dd { margin: 2px 0 0; font-weight: 600; }
+.audit-detail__stats dd {
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
+.audit-detail__stat--wide { grid-column: 1 / -1; }
 
 .audit-detail__ok { color: var(--success); }
 

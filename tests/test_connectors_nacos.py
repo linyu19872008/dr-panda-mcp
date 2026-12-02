@@ -90,7 +90,9 @@ async def test_nacos_config_content_and_scope() -> None:
         return httpx.Response(200, text="hello: world")
 
     client = _client(_target(), handler)
-    assert await client.config(namespace="", group="", data_id="demo.yaml") == "hello: world"
+    config = await client.config(namespace="", group="", data_id="demo.yaml")
+    assert config.content == "hello: world"
+    assert config.truncated is False
 
     scoped = _client(_target(data_ids=[]), handler)
     with pytest.raises(errors.ScopeDenied):
@@ -214,7 +216,7 @@ async def test_nacos_v3_detects_and_uses_client_api() -> None:
     assert client._version == "v3"
     assert rows[0]["data_id"] == "demo.yaml"
     assert total == 1
-    assert content == "hello-v3"
+    assert content.content == "hello-v3"
     assert services[0]["service"] == "demo"
     assert service_total == 1
     assert instances[0]["ip"] == "10.0.0.3"
@@ -280,7 +282,7 @@ async def test_nacos_all_scope_v1_lists_unfiltered_and_reads_any_data_id() -> No
 
     assert total == 2
     assert [row["data_id"] for row in rows] == ["a.yaml", "b.yaml"]
-    assert content == "unrestricted"
+    assert content.content == "unrestricted"
 
 
 async def test_nacos_all_scope_v3_configs_reports_listing_limitation() -> None:
@@ -297,3 +299,21 @@ async def test_nacos_all_scope_v3_configs_reports_listing_limitation() -> None:
     )
     with pytest.raises(errors.InvalidArgument):
         await client.configs(namespace="", group="", page=1, page_size=10)
+
+
+async def test_nacos_config_truncates_plain_text() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/v1/cs/configs"):
+            return httpx.Response(200, text="x" * 5000)
+        return httpx.Response(404)
+
+    target = _target(api_version="v1")
+    target.options["max_bytes"] = 4096
+    client = _client(target, handler)
+
+    config = await client.config(namespace="public", group="DEFAULT_GROUP", data_id="demo.yaml")
+
+    assert config.truncated is True
+    assert config.limit == 4096
+    assert len(config.content) == 4096
+    assert config.size == 4096

@@ -15,10 +15,11 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import delete, func, or_, select, text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from dr_panda_mcp import request_context
 from dr_panda_mcp.crypto import SecretBox
 from dr_panda_mcp.errors import (
     EnvironmentDisabled,
@@ -392,6 +393,7 @@ class SqlConfigStore:
             raise StorageUnavailable(f"配置库写入失败：{exc}") from exc
 
     async def append_audit(self, entry: AuditEntry) -> None:
+        meta = request_context.current()
         try:
             async with self._session_factory() as session, session.begin():
                 session.add(
@@ -407,6 +409,23 @@ class SqlConfigStore:
                         tool=(entry.tool or None),
                         elapsed_ms=entry.elapsed_ms,
                         error_code=(entry.error_code or None),
+                        client_ip=_truncate(entry.client_ip or meta.client_ip, 45) or None,
+                        user_agent=_truncate(
+                            entry.user_agent or meta.user_agent, 256
+                        )
+                        or None,
+                        token_id=(
+                            entry.token_id
+                            if entry.token_id is not None
+                            else meta.token_id
+                        ),
+                        returned=entry.returned,
+                        request_id=_truncate(
+                            entry.request_id or meta.request_id, 16
+                        )
+                        or None,
+                        bytes=entry.bytes,
+                        truncated=entry.truncated,
                     )
                 )
         except SQLAlchemyError as exc:
@@ -422,6 +441,10 @@ class SqlConfigStore:
         actor: str | None = None,
         actions: tuple[str, ...] | None = None,
         outcome: str | None = None,
+        request_id: str | None = None,
+        client_ip: str | None = None,
+        tool: str | None = None,
+        error_codes: tuple[str, ...] | None = None,
         offset: int = 0,
         limit: int = 50,
     ) -> tuple[list[AuditRecord], int]:
@@ -438,6 +461,19 @@ class SqlConfigStore:
             filters.append(AuditRow.actor == actor)
         if outcome:
             filters.append(AuditRow.outcome == outcome)
+        if request_id:
+            filters.append(
+                or_(
+                    AuditRow.request_id == request_id,
+                    _contains(AuditRow.summary, f"request={request_id}"),
+                )
+            )
+        if client_ip:
+            filters.append(_contains(AuditRow.client_ip, client_ip))
+        if tool:
+            filters.append(_contains(AuditRow.tool, tool))
+        if error_codes:
+            filters.append(AuditRow.error_code.in_(list(error_codes)))
         async with self._session_factory() as session:
             total = int(
                 await session.scalar(select(func.count()).select_from(AuditRow).where(*filters))
@@ -469,6 +505,13 @@ class SqlConfigStore:
                 tool=getattr(row, "tool", None),
                 elapsed_ms=getattr(row, "elapsed_ms", None),
                 error_code=getattr(row, "error_code", None),
+                client_ip=getattr(row, "client_ip", None),
+                user_agent=getattr(row, "user_agent", None),
+                token_id=getattr(row, "token_id", None),
+                returned=getattr(row, "returned", None),
+                request_id=getattr(row, "request_id", None),
+                bytes=getattr(row, "bytes", None),
+                truncated=getattr(row, "truncated", None),
             )
             for row in rows
         ], total
@@ -672,6 +715,7 @@ class SqlConfigStore:
         environment_key: str | None = None,
         outcome: str | None = None,
     ) -> AuditRow:
+        meta = request_context.current()
         return AuditRow(
             created_at=utc_now(),
             actor=actor,
@@ -680,6 +724,10 @@ class SqlConfigStore:
             target_name=target_name,
             summary=_truncate(summary, 1024),
             outcome=outcome,
+            client_ip=meta.client_ip or None,
+            user_agent=meta.user_agent or None,
+            token_id=meta.token_id,
+            request_id=meta.request_id or None,
         )
 
     def _to_target(self, row: TargetRow, env: EnvironmentRow | _EnvRef) -> Target:

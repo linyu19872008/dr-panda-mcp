@@ -99,6 +99,9 @@ class AuditRow(Base):
     __table_args__ = (
         Index("ix_audit_created_at", "created_at"),
         Index("ix_audit_tool_created_at", "tool", "created_at"),
+        Index("ix_audit_request_id", "request_id"),
+        Index("ix_audit_client_ip_created_at", "client_ip", "created_at"),
+        Index("ix_audit_actor_created_at", "actor", "created_at"),
     )
 
     id: Mapped[int] = mapped_column(_pk_type(), primary_key=True, autoincrement=True)
@@ -117,6 +120,15 @@ class AuditRow(Base):
     tool: Mapped[str | None] = mapped_column(String(64), nullable=True)
     elapsed_ms: Mapped[int | None] = mapped_column(BigInteger(), nullable=True)
     error_code: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    # 请求上下文：同一 request_id 同时出现在日志里，便于跨日志/审计复盘。
+    client_ip: Mapped[str | None] = mapped_column(String(45), nullable=True)
+    user_agent: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    token_id: Mapped[int | None] = mapped_column(BigInteger(), nullable=True)
+    returned: Mapped[int | None] = mapped_column(BigInteger(), nullable=True)
+    request_id: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    # 结果规模：大配置/长日志是否被截断，复盘时不用再解析 summary。
+    bytes: Mapped[int | None] = mapped_column(BigInteger(), nullable=True)
+    truncated: Mapped[bool | None] = mapped_column(Boolean(), nullable=True)
 
 
 class SettingRow(Base):

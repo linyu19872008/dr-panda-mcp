@@ -12,7 +12,7 @@ from typing import Annotated, Any
 from fastmcp.exceptions import ToolError
 from pydantic import Field
 
-from dr_panda_mcp import auth, capabilities, errors
+from dr_panda_mcp import auth, capabilities, errors, request_context
 from dr_panda_mcp.connectors import base as connectors_base
 from dr_panda_mcp.log import (
     current_request_id,
@@ -261,6 +261,8 @@ async def write_tool_audit(
     started: float,
     error_code: str | None,
     error_message: str = "",
+    response_bytes: int | None = None,
+    truncated: bool | None = None,
 ) -> None:
     """工具调用结束后记一行日志，再追加一条审计。写失败不影响工具结果。"""
     secrets = [str(item) for item in target.secret.values() if item] if target else []
@@ -294,6 +296,8 @@ async def write_tool_audit(
         request_id=current_request_id(),
     )
     error_detail = _clip_text(redact(error_message, secrets), 512) if error_message else ""
+    client = auth.current_client()
+    meta = request_context.current()
     try:
         await runtime.store.append_audit(
             AuditEntry(
@@ -307,6 +311,13 @@ async def write_tool_audit(
                 tool=tool or None,
                 elapsed_ms=elapsed_ms,
                 error_code=error_code,
+                client_ip=meta.client_ip or None,
+                user_agent=meta.user_agent or None,
+                token_id=client.id if client is not None else None,
+                returned=returned,
+                request_id=meta.request_id or None,
+                bytes=response_bytes,
+                truncated=truncated,
             )
         )
     except Exception:  # noqa: BLE001 - 审计写失败不影响工具结果
@@ -328,6 +339,8 @@ async def run_tool(
     environment = (environment or str(params.get("environment") or "")).strip()
     target: Target | None = None
     returned = 0
+    response_bytes: int | None = None
+    truncated: bool | None = None
     error_code: str | None = None
     error_message = ""
     timeout = connectors_base.DEFAULT_TIMEOUT_SECONDS
@@ -342,6 +355,13 @@ async def run_tool(
             async with runtime.catalog.slot(target):
                 envelope = await handler(target)
         returned = int(envelope.get("returned", 0))
+        if "truncated" in envelope:
+            truncated = bool(envelope.get("truncated"))
+        stats = envelope.get("stats") or {}
+        if isinstance(stats, dict):
+            raw_bytes = stats.get("bytes")
+            if isinstance(raw_bytes, int):
+                response_bytes = raw_bytes
         return envelope
     except ToolError:
         raise
@@ -382,6 +402,8 @@ async def run_tool(
             started=started,
             error_code=error_code,
             error_message=error_message,
+            response_bytes=response_bytes,
+            truncated=truncated,
         )
 
 

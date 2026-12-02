@@ -28,6 +28,8 @@ from dr_panda_mcp.store.protocol import Target
 DEFAULT_TIMEOUT_SECONDS = 15
 DEFAULT_MAX_ROWS = 100
 DEFAULT_MAX_BYTES = 102_400
+# 系统 ceiling 决定目标可以配多大；这里只是防止异常值把进程内存打爆。
+HARD_MAX_BYTES = 10_485_760
 # Nacos/Jenkins responses (config lists, console logs) are often larger than
 # typical query payloads; new targets of these types default higher.
 TYPE_DEFAULT_MAX_BYTES: dict[str, int] = {
@@ -159,7 +161,7 @@ def max_bytes(target: Target) -> int:
         size = int(value)
     except (TypeError, ValueError):
         return fallback
-    return min(max(size, 4096), 1_048_576)
+    return min(max(size, 4096), HARD_MAX_BYTES)
 
 
 def list_http_max_bytes(target: Target) -> int:
