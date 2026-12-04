@@ -104,17 +104,24 @@ def _check_select(
         )
 
     has_where = statement.args.get("where") is not None
+    sorted_or_grouped = bool(
+        statement.args.get("order")
+        or statement.args.get("group")
+        or statement.args.get("distinct")
+    )
+    aggregated = bool(list(statement.find_all(exp.AggFunc)))
+    # strict 模式下会被拒绝的形状：无 WHERE 且有排序/去重/聚合。
+    # 标记必须基于这个判据，不能用「没有 WHERE」代替——`SELECT 1` 在 strict 下
+    # 本来就能跑，把它标成「因开关放行」会让复盘数据说谎。
+    would_deny_shape = not has_where and (sorted_or_grouped or aggregated)
+
     if not has_where and not relax_unbounded_shape:
-        if (
-            statement.args.get("order")
-            or statement.args.get("group")
-            or statement.args.get("distinct")
-        ):
+        if sorted_or_grouped:
             return dangerous(
                 "mysql.full_scan_sort",
                 "sort/group/dedup without WHERE scans the whole table",
             )
-        if list(statement.find_all(exp.AggFunc)):
+        if aggregated:
             return dangerous(
                 "mysql.full_scan_aggregate", "aggregation without WHERE scans the whole table"
             )
@@ -123,7 +130,7 @@ def _check_select(
         {
             "kind": "select",
             "sql": sql,
-            "relaxed_unbounded_shape": bool(relax_unbounded_shape and not has_where),
+            "relaxed_unbounded_shape": bool(relax_unbounded_shape and would_deny_shape),
         }
     )
 

@@ -386,3 +386,19 @@ def test_mysql_guard_random_sort_is_always_dangerous() -> None:
         )
 
         assert decision.error_code == errors.DANGEROUS_OPERATION, relax
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT 1",
+        "SELECT * FROM orders",
+        "SELECT * FROM orders WHERE id = 1",
+    ],
+)
+def test_mysql_guard_does_not_mark_trivial_queries_as_relaxed(sql: str) -> None:
+    """没有排序/去重/聚合的查询在 strict 下本来就能跑，不能被标记成「因开关放行」。"""
+    decision = mysql_guard.check_sql(sql, relax_unbounded_shape=True)
+
+    assert decision.allowed is True, decision
+    assert decision.normalized["relaxed_unbounded_shape"] is False

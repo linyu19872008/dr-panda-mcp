@@ -6,6 +6,12 @@
 
 ## [Unreleased]
 
+## [1.16.1] - 2026-12-04
+
+### 修复
+
+- `mysql_query` 不再把 strict 模式本来就会放行的语句标记成 `stats.relaxed_unbounded_shape=true`，也不再追加对应提示——例如 `SELECT 1`，或不带排序/去重/聚合的无 `WHERE` 查询。现在只标记「strict 下会被拒绝」的语句，返回包与复盘数据保持一致。
+
 ## [1.16.0] - 2026-12-04
 
 ### 新增
