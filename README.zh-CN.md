@@ -13,7 +13,7 @@
 
 # DrPanda MCP
 
-面向线上故障排查的**只读 MCP 服务**（当前 **1.15.0**）。
+面向线上故障排查的**只读 MCP 服务**（当前 **1.16.0**）。
 
 在网页里登记 **10 类**排查目标（MySQL、MongoDB、Elasticsearch、Redis、GitLab、RabbitMQ、Kafka、CLS、Nacos、Jenkins）的地址、凭证和允许范围；Cursor / Codex / DeepSeek Harness 等通过 Streamable HTTP 调用 `/mcp`，模型只能按 `environment` + `target` 使用只读工具。
 
@@ -119,7 +119,7 @@ http://127.0.0.1:8111/
 
 ```bash
 curl -fsS http://127.0.0.1:8111/healthz
-# {"ok":true,"version":"1.15.0","db":"ok"}
+# {"ok":true,"version":"1.16.0","db":"ok"}
 ```
 
 ### 可选依赖
@@ -156,7 +156,7 @@ sudo ./scripts/setup.sh service --dir /opt/dr-panda-mcp
 ./scripts/setup.sh start --dir /opt/dr-panda-mcp
 ```
 
-也支持 PyPI 安装（`--method pypi --version 1.15.0`）、健康检查、升级和专用 `drpanda` systemd 用户。详见 [docs/zh-CN/deployment.md](docs/zh-CN/deployment.md)。
+也支持 PyPI 安装（`--method pypi --version 1.16.0`）、健康检查、升级和专用 `drpanda` systemd 用户。详见 [docs/zh-CN/deployment.md](docs/zh-CN/deployment.md)。
 
 ---
 
@@ -351,6 +351,9 @@ Redis 工具默认使用 target 的 `db`。如需切换 DB，在 `allowed_dbs` �
 - 只读白名单之外还有绝对危险规则：
   - 管理/变更类命令；
   - 无界扫描、大聚合、深度分页、脚本执行等；
+- 唯一迁移期例外：MySQL「无 `WHERE` 的排序/去重/聚合」形状规则可由系统配置
+  `mysql_relax_unbounded_shape` 放开（默认仍拒绝）；放开后由会话级 `max_execution_time`、
+  `sql_select_limit` 与每 target 并发上限约束，每次切换都写入配置审计；
 - 危险判定在建立连接之前完成，拒绝码 `DANGEROUS_OPERATION`；
 - 每次调用受超时、行数、字节和每 target 并发上限约束，截断会明确标记。
 

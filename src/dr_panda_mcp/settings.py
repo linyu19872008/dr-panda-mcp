@@ -250,6 +250,22 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
         "每轮清理后按该间隔休眠；分片检查配置，改小最多 60 秒内生效，改大从当前轮开始使用。",
         "审计维护",
     ),
+    # 迁移期临时开关（ADR docs/zh-CN/adr/0001-mysql-shape-guard-relaxation.md）：
+    # 0 = 保持现行为，1 = 放开无 WHERE 的排序/去重/聚合；计划 30 天后连同开关一起移除。
+    SettingSpec(
+        "mysql_relax_unbounded_shape",
+        "runtime",
+        "MySQL 放开无界排序/聚合",
+        "开关",
+        0,
+        0,
+        1,
+        "下一次 MySQL 调用",
+        "0=保持收紧（默认）：无 WHERE 的 ORDER BY / GROUP BY / DISTINCT / 聚合仍被拒绝；"
+        "1=放开，改由会话 max_execution_time、sql_select_limit 与每 target 并发上限兜底。"
+        "每次切换都会写入配置审计，记录操作人。",
+        "MySQL 闸门",
+    ),
 )
 
 SETTING_GROUPS: tuple[dict[str, str], ...] = (
@@ -365,6 +381,7 @@ async def load(store: ConfigStore) -> Settings:
         catalog_idle_seconds=values["catalog_idle_seconds"],
         audit_cleanup_batch_size=values["audit_cleanup_batch_size"],
         audit_cleanup_max_seconds=values["audit_cleanup_max_seconds"],
+        mysql_relax_unbounded_shape=values["mysql_relax_unbounded_shape"],
     )
 
 

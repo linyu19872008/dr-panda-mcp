@@ -337,3 +337,52 @@ def test_require_raises_with_dangerous_code() -> None:
         require(redis_guard.check_redis("LRANGE", ["k", "0", "-1"]))
 
     assert excinfo.value.code == errors.DANGEROUS_OPERATION
+
+
+# ---------------------------------------------------------------------------
+# MySQL 形状闸门放开（ADR 0001）
+# ---------------------------------------------------------------------------
+MYSQL_RELAXED_CASES = [
+    "SELECT * FROM orders ORDER BY id",
+    "SELECT COUNT(*) FROM orders",
+    "SELECT DISTINCT status FROM orders",
+    "SELECT status FROM orders GROUP BY status",
+]
+
+
+@pytest.mark.parametrize("sql", MYSQL_RELAXED_CASES)
+def test_mysql_guard_relaxes_unbounded_shape(sql: str) -> None:
+    decision = mysql_guard.check_sql(sql, relax_unbounded_shape=True)
+
+    assert decision.allowed is True, decision
+    assert decision.normalized["relaxed_unbounded_shape"] is True
+
+
+def test_mysql_guard_relax_keeps_hard_boundaries() -> None:
+    for sql in (
+        "SELECT SLEEP(1)",
+        "SELECT * FROM mysql.user",
+        "SELECT * FROM orders FOR UPDATE",
+        "SELECT * FROM orders LOCK IN SHARE MODE",
+    ):
+        decision = mysql_guard.check_sql(sql, relax_unbounded_shape=True)
+
+        assert decision.allowed is False, sql
+        assert decision.error_code == errors.DANGEROUS_OPERATION, sql
+
+
+def test_mysql_guard_explain_is_exempt_from_shape_rule() -> None:
+    assert mysql_guard.check_sql("EXPLAIN SELECT * FROM orders ORDER BY id").allowed is True
+    assert mysql_guard.check_sql("EXPLAIN SELECT COUNT(*) FROM orders").allowed is True
+    # EXPLAIN ANALYZE 会真正执行，仍拒绝
+    explain_analyze = mysql_guard.check_sql("EXPLAIN ANALYZE SELECT * FROM orders ORDER BY id")
+    assert explain_analyze.error_code == errors.DANGEROUS_OPERATION
+
+
+def test_mysql_guard_random_sort_is_always_dangerous() -> None:
+    for relax in (False, True):
+        decision = mysql_guard.check_sql(
+            "SELECT * FROM orders ORDER BY RAND()", relax_unbounded_shape=relax
+        )
+
+        assert decision.error_code == errors.DANGEROUS_OPERATION, relax

@@ -8,6 +8,7 @@ from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
 from dr_panda_mcp import errors
+from dr_panda_mcp import settings as settings_module
 from dr_panda_mcp.runtime import Runtime
 from dr_panda_mcp.server import create_server
 from dr_panda_mcp.store.protocol import SecretPatch, TargetDraft
@@ -791,3 +792,25 @@ async def test_mysql_query_keeps_lower_existing_limit(
 
     assert mysql.calls[-1].upper().endswith("LIMIT 1")
     assert "LIMIT 3" not in mysql.calls[-1]
+
+
+async def test_mysql_query_relax_setting_allows_unbounded_shape(
+    runtime: Runtime, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _setup(runtime)
+    mysql = FakeMySQL()
+    _patch(monkeypatch, mysql=mysql)
+    sql = "SELECT * FROM orders ORDER BY id"
+
+    strict = await _error(runtime, "mysql_query", {"target": "db-mysql", "sql": sql})
+    assert errors.DANGEROUS_OPERATION in strict
+    assert mysql.calls == []
+
+    await settings_module.update(
+        runtime.store, {"mysql_relax_unbounded_shape": "1"}, "tester"
+    )
+    payload = await _call(runtime, "mysql_query", {"target": "db-mysql", "sql": sql})
+
+    assert payload["stats"]["relaxed_unbounded_shape"] is True
+    assert any("no WHERE" in note for note in payload["notes"])
+    assert mysql.calls and "LIMIT" in mysql.calls[-1].upper()

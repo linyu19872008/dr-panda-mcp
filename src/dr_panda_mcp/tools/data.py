@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import time
 from typing import Annotated, Any
@@ -31,6 +32,8 @@ from dr_panda_mcp.tools.base import (
     trim_rows,
 )
 
+logger = logging.getLogger(__name__)
+
 
 def _items(target: Target, key: str) -> list[str]:
     values = target.options.get(key, [])
@@ -43,6 +46,19 @@ def ensure_processlist_allowed(target: Target) -> None:
             f"target {target.name} has not enabled PROCESSLIST; this command may "
             "expose sessions from other databases or users"
         )
+
+
+async def _mysql_relax_unbounded_shape(runtime: Runtime) -> bool:
+    """读取系统配置里的 MySQL 形状闸门开关；读不到时按收紧处理。"""
+    try:
+        current = await runtime.catalog.current_settings()
+    except Exception:
+        logger.warning(
+            "failed to read system settings; keeping the MySQL shape guard strict",
+            exc_info=True,
+        )
+        return False
+    return bool(getattr(current, "mysql_relax_unbounded_shape", 0))
 
 
 MAX_REDIS_DB = 65_535
@@ -370,7 +386,10 @@ def register_data_tools(server: FastMCP, runtime: Runtime) -> None:
 
         async def handler(tgt: Target) -> dict[str, Any]:
             started = time.monotonic()
-            decision = require(mysql_guard.check_sql(sql))
+            relax = await _mysql_relax_unbounded_shape(runtime)
+            decision = require(
+                mysql_guard.check_sql(sql, relax_unbounded_shape=relax)
+            )
             if decision.get("command") == "PROCESSLIST":
                 ensure_processlist_allowed(tgt)
             default_db = ensure_db(tgt, "")
@@ -381,13 +400,28 @@ def register_data_tools(server: FastMCP, runtime: Runtime) -> None:
             client = await runtime.catalog.client(tgt, connector)
             fetched = await connector.fetch_rows(client, tgt, effective)
             rows, truncation = trim_rows(fetched, cap)
+            relaxed = bool(decision.get("relaxed_unbounded_shape"))
+            elapsed_ms = int((time.monotonic() - started) * 1000)
+            notes: list[str] = []
+            if relaxed:
+                notes.append(
+                    f"This SELECT had no WHERE and was allowed by "
+                    f"mysql_relax_unbounded_shape; it ran for {elapsed_ms} ms under the "
+                    f"session max_execution_time limit. Add a WHERE clause when the "
+                    f"table is large."
+                )
             return finish(
                 tgt,
                 summary=f"MySQL {decision.get('kind', 'read')} (limit={cap})",
                 started=started,
                 rows=rows,
-                stats={"db": default_db, "limit": cap},
+                stats={
+                    "db": default_db,
+                    "limit": cap,
+                    "relaxed_unbounded_shape": relaxed,
+                },
                 truncation=truncation,
+                notes=notes,
             )
 
         return await run_tool(

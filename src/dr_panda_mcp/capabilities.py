@@ -2,6 +2,8 @@
 
 The MCP tool inventory stays fixed. Operators may disable tools on a target;
 they cannot add tools or relax protocol / dangerous guards in ``forbidden.py``.
+The MySQL shape-guard migration switch lives in system settings, not here; see
+``docs/zh-CN/adr/0001-mysql-shape-guard-relaxation.md``.
 """
 
 from __future__ import annotations

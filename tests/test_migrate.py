@@ -78,6 +78,7 @@ async def test_migrate_creates_tables_and_defaults(tmp_path: Path) -> None:
         "catalog_idle_seconds": "0",
         "audit_cleanup_batch_size": "1000",
         "audit_cleanup_max_seconds": "300",
+        "mysql_relax_unbounded_shape": "0",
         "target_max_bytes_ceiling": "1048576",
         "cls_max_request_minutes": "2880",
     }
@@ -173,6 +174,7 @@ async def test_settings_metadata_is_seeded(tmp_path: Path) -> None:
         "audit_cleanup_batch_size",
         "audit_cleanup_max_seconds",
         "catalog_idle_seconds",
+        "mysql_relax_unbounded_shape",
         "cls_max_request_minutes",
     ]
     catalog = next(row for row in rows if row[0] == "backup_keep_count")
@@ -219,7 +221,7 @@ async def test_settings_migration_preserves_existing_values(tmp_path: Path) -> N
         count = connection.execute("SELECT COUNT(*) FROM settings").fetchone()[0]
 
     assert row == ("30", "runtime", "审计保留天数")
-    assert count == 19
+    assert count == 20
 
 
 async def test_no_backup_when_no_pending_migration(tmp_path: Path) -> None:

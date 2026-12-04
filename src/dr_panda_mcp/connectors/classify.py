@@ -30,7 +30,12 @@ def _first_int(exc: BaseException) -> int | None:
 
 _MYSQL_UNAVAILABLE = {2002, 2003, 2005, 2006, 2013, 2026, 2055, 1040, 1053, 1129, 1130}
 _MYSQL_AUTH = {1044, 1045, 1698, 1251, 1524, 1142, 1143}
-_MYSQL_TIMEOUT = {1205, 1213, 1317}
+_MYSQL_TIMEOUT = {
+    1205,  # lock wait timeout
+    1213,  # deadlock
+    1317,  # query interrupted
+    3024,  # max_execution_time exceeded（会话级 max_execution_time 触发）
+}
 _MYSQL_QUERY = {
     1049,
     1051,

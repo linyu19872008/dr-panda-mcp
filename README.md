@@ -13,7 +13,7 @@
 
 # DrPanda MCP
 
-A **read-only MCP service** for production troubleshooting (current **1.15.0**).
+A **read-only MCP service** for production troubleshooting (current **1.16.0**).
 
 Register **10 component types** (MySQL, MongoDB, Elasticsearch, Redis, GitLab, RabbitMQ, Kafka, CLS, Nacos, Jenkins) — addresses, credentials and allowed scope — in a web console. MCP clients such as Cursor, Codex and DeepSeek Harness call `/mcp` over Streamable HTTP; models only use read-only tools by `environment` + `target` name.
 
@@ -119,7 +119,7 @@ Health check:
 
 ```bash
 curl -fsS http://127.0.0.1:8111/healthz
-# {"ok":true,"version":"1.15.0","db":"ok"}
+# {"ok":true,"version":"1.16.0","db":"ok"}
 ```
 
 ### Optional dependencies
@@ -156,7 +156,7 @@ sudo ./scripts/setup.sh service --dir /opt/dr-panda-mcp
 ./scripts/setup.sh start --dir /opt/dr-panda-mcp
 ```
 
-It also supports PyPI installation (`--method pypi --version 1.15.0`), health checks, upgrades and a dedicated `drpanda` systemd user. See [docs/deployment.md](docs/deployment.md) for details.
+It also supports PyPI installation (`--method pypi --version 1.16.0`), health checks, upgrades and a dedicated `drpanda` systemd user. See [docs/deployment.md](docs/deployment.md) for details.
 
 ---
 
@@ -357,6 +357,10 @@ Reading this first avoids many useless retries:
 - beyond the read-only whitelist, absolute dangerous rules reject:
   - admin/DDL/change commands;
   - unbounded scans, large aggregations, deep pagination, script execution, etc.;
+- the only migration-period exception: MySQL no-`WHERE` sort/group/dedup/aggregate rules can be
+  relaxed by the `mysql_relax_unbounded_shape` system setting (default keeps them rejected);
+  after relaxing, the session `max_execution_time`, `sql_select_limit` and per-target
+  concurrency bound every call, and each switch change is written to the settings audit trail;
 - dangerous checks run before connecting; the rejection code is `DANGEROUS_OPERATION`;
 - every call is bounded by timeout, row, byte and per-target concurrency limits; truncation is always marked.
 

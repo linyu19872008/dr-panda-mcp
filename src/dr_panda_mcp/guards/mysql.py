@@ -1,8 +1,13 @@
-"""MySQL 只读闸门（planning 6.3 / 6.6）。
+"""MySQL 只读闸门（planning 6.3 / 6.6，ADR 0001）。
 
 用 sqlglot 以 ``mysql`` 方言解析语法树；只认 AST，不做字符串前缀匹配。
 允许单条 SELECT / SHOW / DESCRIBE / EXPLAIN（内层同样受限）；
 危险与高开销操作返回 ``DANGEROUS_OPERATION``。
+
+两条与「形状」相关的拒绝（无 WHERE 的排序/去重、无 WHERE 的聚合）受系统配置
+``mysql_relax_unbounded_shape`` 控制：默认保持拒绝，放开后由会话级
+``max_execution_time`` / ``sql_select_limit`` 与并发上限兜底。``EXPLAIN`` 不执行
+语句，内层 SELECT 一律跳过形状判定。
 """
 
 from __future__ import annotations
@@ -22,8 +27,14 @@ from dr_panda_mcp.guards.protocol import (
 DIALECT = "mysql"
 
 
-def check_sql(sql: str) -> Decision:
-    """检查一条只读 SQL；返回放行（含规范化信息）或拒绝。"""
+def check_sql(sql: str, *, relax_unbounded_shape: bool = False) -> Decision:
+    """检查一条只读 SQL；返回放行（含规范化信息）或拒绝。
+
+    ``relax_unbounded_shape`` 来自系统配置 ``mysql_relax_unbounded_shape``：为真时
+    不再拒绝「无 WHERE 的排序 / 去重 / 聚合」，改由会话级 ``max_execution_time``、
+    ``sql_select_limit`` 与每 target 并发上限兜底（ADR 0001）。默认 False，维持
+    既有拒绝行为。
+    """
     if not isinstance(sql, str) or not sql.strip():
         return guard_rejected("mysql.empty_sql", "SQL must not be empty")
     # MySQL 会执行 /*! ... */ 版本注释中的 SQL；sqlglot 会把它当普通注释丢掉，
@@ -50,7 +61,9 @@ def check_sql(sql: str) -> Decision:
 
     statement = statements[0]
     if isinstance(statement, exp.Select):
-        return _check_select(statement, sql)
+        return _check_select(
+            statement, sql, relax_unbounded_shape=relax_unbounded_shape
+        )
     if isinstance(statement, exp.Show):
         return _check_show(statement)
     if isinstance(statement, exp.Describe):
@@ -62,7 +75,9 @@ def check_sql(sql: str) -> Decision:
     )
 
 
-def _check_select(statement: exp.Expression, sql: str) -> Decision:
+def _check_select(
+    statement: exp.Expression, sql: str, *, relax_unbounded_shape: bool = False
+) -> Decision:
     if list(statement.find_all(exp.Lock)):
         return dangerous(
             "mysql.locking_read",
@@ -80,9 +95,16 @@ def _check_select(statement: exp.Expression, sql: str) -> Decision:
             return dangerous(
                 "mysql.expensive_function", f"calling {function.name.upper()} is not allowed"
             )
+    # sqlglot 把 RAND() 解析成 exp.Rand（不是 exp.Anonymous），单独判定：
+    # ORDER BY RAND() 必然是「全表 + 全量排序」，且没有合法的生产排查场景。
+    if list(statement.find_all(exp.Rand)):
+        return dangerous(
+            "mysql.expensive_function",
+            "calling RAND() is not allowed: ORDER BY RAND() forces a full scan and sort",
+        )
 
     has_where = statement.args.get("where") is not None
-    if not has_where:
+    if not has_where and not relax_unbounded_shape:
         if (
             statement.args.get("order")
             or statement.args.get("group")
@@ -97,7 +119,13 @@ def _check_select(statement: exp.Expression, sql: str) -> Decision:
                 "mysql.full_scan_aggregate", "aggregation without WHERE scans the whole table"
             )
 
-    return allow({"kind": "select", "sql": sql})
+    return allow(
+        {
+            "kind": "select",
+            "sql": sql,
+            "relaxed_unbounded_shape": bool(relax_unbounded_shape and not has_where),
+        }
+    )
 
 
 def _check_show(statement: exp.Show) -> Decision:
@@ -119,7 +147,9 @@ def _check_describe(statement: exp.Describe, sql: str) -> Decision:
         )
     inner = statement.this
     if isinstance(inner, exp.Select):
-        return _check_select(inner, sql)
+        # EXPLAIN 只生成执行计划、不执行语句，形状规则（全表排序/聚合）不成立；
+        # 系统库、加锁、INTO、危险函数等硬边界仍按原样检查。
+        return _check_select(inner, sql, relax_unbounded_shape=True)
     if isinstance(inner, exp.Table):
         if (inner.db or "").lower() in forbidden.MYSQL_SYSTEM_SCHEMAS:
             return dangerous("mysql.system_schema", f"reading system schema {inner.db} is not allowed")

@@ -154,6 +154,8 @@ class Settings:
     catalog_idle_seconds: int = 0
     audit_cleanup_batch_size: int = 1000
     audit_cleanup_max_seconds: int = 300
+    # 迁移期临时开关：0 保持收紧，1 放开无 WHERE 的排序/去重/聚合（见 ADR）。
+    mysql_relax_unbounded_shape: int = 0
 
 
 @runtime_checkable

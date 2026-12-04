@@ -1,6 +1,9 @@
 """跨组件的只读白名单与危险清单常量（planning 6.3 / 6.6）。
 
-这些是安全边界，写死在代码里，不从系统配置读取，也没有开关可以放开。
+这些是安全边界，写死在代码里，不从系统配置读取。唯一例外是 MySQL 的
+「无 WHERE 排序 / 去重 / 聚合」形状规则：它由系统配置
+``mysql_relax_unbounded_shape`` 控制（默认保持拒绝），决策记录见
+``docs/zh-CN/adr/0001-mysql-shape-guard-relaxation.md``。
 """
 
 from __future__ import annotations
