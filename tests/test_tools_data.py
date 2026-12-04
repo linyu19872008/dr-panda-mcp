@@ -814,3 +814,18 @@ async def test_mysql_query_relax_setting_allows_unbounded_shape(
     assert payload["stats"]["relaxed_unbounded_shape"] is True
     assert any("no WHERE" in note for note in payload["notes"])
     assert mysql.calls and "LIMIT" in mysql.calls[-1].upper()
+
+
+async def test_mysql_query_does_not_flag_trivial_select_as_relaxed(
+    runtime: Runtime, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _setup(runtime)
+    _patch(monkeypatch, mysql=FakeMySQL())
+    await settings_module.update(
+        runtime.store, {"mysql_relax_unbounded_shape": "1"}, "tester"
+    )
+
+    payload = await _call(runtime, "mysql_query", {"target": "db-mysql", "sql": "SELECT 1"})
+
+    assert payload["stats"]["relaxed_unbounded_shape"] is False
+    assert not any("relax" in note.lower() or "no WHERE" in note for note in payload["notes"])

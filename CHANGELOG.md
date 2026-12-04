@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.16.1] - 2026-12-04
+
+### Fixed
+
+- `mysql_query` no longer reports `stats.relaxed_unbounded_shape=true`, nor adds the matching note, for statements the strict guard would have allowed anyway — for example `SELECT 1` or a no-`WHERE` `SELECT` without sort/group/dedup/aggregate. Only statements the strict rule would have rejected are marked, so the envelope and audit-based reviews stay accurate.
+
 ## [1.16.0] - 2026-12-04
 
 ### Added
