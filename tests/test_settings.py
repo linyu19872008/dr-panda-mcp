@@ -157,3 +157,26 @@ def test_setting_groups_cover_all_specs() -> None:
         if spec.group == group["key"]
     }
     assert grouped == settings.SETTING_KEYS
+
+
+def test_mysql_relax_switch_defaults_to_strict() -> None:
+    assert settings.DEFAULTS["mysql_relax_unbounded_shape"] == 0
+    assert settings.RANGES["mysql_relax_unbounded_shape"] == (0, 1)
+
+
+def test_validate_patch_accepts_mysql_relax_switch() -> None:
+    assert settings.validate_patch({"mysql_relax_unbounded_shape": "1"}) == {
+        "mysql_relax_unbounded_shape": "1"
+    }
+
+
+@pytest.mark.parametrize("value", ["-1", "2", "true", ""])
+def test_validate_patch_rejects_bad_mysql_relax_switch(value: str) -> None:
+    with pytest.raises(InvalidSettings):
+        settings.validate_patch({"mysql_relax_unbounded_shape": value})
+
+
+async def test_load_reads_mysql_relax_switch() -> None:
+    result = await settings.load(StubStore({"mysql_relax_unbounded_shape": "1"}))
+
+    assert result.mysql_relax_unbounded_shape == 1

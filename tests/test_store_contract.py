@@ -268,6 +268,7 @@ async def test_settings_defaults(runtime: Runtime) -> None:
         "catalog_idle_seconds": "0",
         "audit_cleanup_batch_size": "1000",
         "audit_cleanup_max_seconds": "300",
+        "mysql_relax_unbounded_shape": "0",
         "target_max_bytes_ceiling": "1048576",
         "cls_max_request_minutes": "2880",
     }
@@ -363,6 +364,7 @@ async def test_settings_invalid_rejected_without_side_effects(
         "catalog_idle_seconds": "0",
         "audit_cleanup_batch_size": "1000",
         "audit_cleanup_max_seconds": "300",
+        "mysql_relax_unbounded_shape": "0",
         "target_max_bytes_ceiling": "1048576",
         "cls_max_request_minutes": "2880",
     }

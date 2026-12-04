@@ -41,6 +41,19 @@ uv run python scripts/integration/check_mongo_advanced.py
 uv run python scripts/integration/check_redis_tls.py
 ```
 
+## MySQL 会话超时门槛（ADR 0001）
+
+放开 MySQL 形状闸门前，先证明会话级 `max_execution_time` 真的会中断语句：
+
+```bash
+export DRPANDA_MYSQL_DSN='mysql://root:drpanda_root_pw@127.0.0.1:13306/drpanda'
+uv run python scripts/integration/check_max_execution_time.py
+```
+
+脚本造一张探针表，复用连接器实际下发的三条会话设置，再跑一条必然很重的查询；
+断言服务端返回 `3024` 且耗时落在 `[timeout, timeout+5]` 秒内。
+退出码：`0` 通过 / `1` 失败 / `2` 跳过（未设置 DSN 或缺驱动）。
+
 ## 两套检查
 
 - `check_tools.py`：5 类组件各工具的连通性冒烟（19 条）

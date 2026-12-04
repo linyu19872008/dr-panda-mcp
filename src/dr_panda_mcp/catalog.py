@@ -175,6 +175,10 @@ class Catalog:
         current = await self._settings_loader(self._store)
         return current.target_max_concurrency
 
+    async def current_settings(self) -> Any:
+        """当前系统配置快照；工具层按需读取（每次调用现读，改配置下一次调用生效）。"""
+        return await self._settings_loader(self._store)
+
     async def _close_pooled(self, target_id: int, pooled: _Pooled) -> None:
         self._pool.pop(target_id, None)
         await self._close_client(pooled)

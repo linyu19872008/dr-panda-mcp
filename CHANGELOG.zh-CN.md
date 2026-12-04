@@ -6,6 +6,24 @@
 
 ## [Unreleased]
 
+## [1.16.0] - 2026-12-04
+
+### 新增
+
+- MySQL 新增系统配置 `mysql_relax_unbounded_shape`（默认 `0`）。置为 `1` 后不再拒绝无 `WHERE` 的 `ORDER BY` / `GROUP BY` / `DISTINCT` / 聚合，改由会话级 `max_execution_time`、`sql_select_limit` 与每 target 并发上限兜底。每次切换都写入配置审计（记录操作人），`mysql_query` 用 `stats.relaxed_unbounded_shape` 与 `notes` 标记本次放行。
+- `scripts/integration/check_max_execution_time.py`：在真实 MySQL 上证明会话 `max_execution_time` 真的会中断失控 SELECT（退出码 `0` 通过 / `1` 失败 / `2` 跳过）。
+- `scripts/audit_metrics.py`：从审计表输出错误码分布、超时率与 P50/P95/P99 耗时。
+- ADR 0001（`docs/zh-CN/adr/0001-mysql-shape-guard-relaxation.md`）记录决策、灰度门槛与回滚方式。
+
+### 变更
+
+- `EXPLAIN`（不含 `EXPLAIN ANALYZE`）不再被无界形状规则拦截：它只生成计划，不执行语句。
+- `ORDER BY RAND()` 一律拒绝：必然全表扫描 + 全量排序，且没有合法的排查场景。
+
+### 修复
+
+- MySQL 错误码 `3024`（`max_execution_time` 超时）归类为 `UPSTREAM_TIMEOUT`，此前会落到 `UPSTREAM_UNAVAILABLE`。
+
 ## [1.15.0] - 2026-12-02
 
 ### 新增

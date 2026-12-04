@@ -6,6 +6,24 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.16.0] - 2026-12-04
+
+### Added
+
+- MySQL: new system setting `mysql_relax_unbounded_shape` (default `0`). Set it to `1` to stop rejecting `ORDER BY` / `GROUP BY` / `DISTINCT` / aggregates without `WHERE`; the session `max_execution_time`, `sql_select_limit` and the per-target concurrency limit become the guard rails. Every switch change is recorded in the settings audit trail, and `mysql_query` marks a relaxed call with `stats.relaxed_unbounded_shape` plus a note.
+- `scripts/integration/check_max_execution_time.py` proves on a real MySQL that the session `max_execution_time` interrupts a runaway `SELECT` (exit `0` pass / `1` fail / `2` skip).
+- `scripts/audit_metrics.py` prints error-code distribution, timeout rate and P50/P95/P99 latency from the audit table.
+- ADR 0001 (`docs/zh-CN/adr/0001-mysql-shape-guard-relaxation.md`) records the decision, rollout gates and rollback.
+
+### Changed
+
+- `EXPLAIN` (not `EXPLAIN ANALYZE`) is no longer blocked by the unbounded-shape rules: it only builds a plan and never executes the statement.
+- `ORDER BY RAND()` is always rejected: it forces a full scan and a full sort, and has no legitimate troubleshooting use.
+
+### Fixed
+
+- MySQL error `3024` (`max_execution_time` exceeded) is classified as `UPSTREAM_TIMEOUT` instead of `UPSTREAM_UNAVAILABLE`.
+
 ## [1.15.0] - 2026-12-02
 
 ### Added

@@ -20,6 +20,7 @@ def test_mysql_error_kinds() -> None:
         1044: errors.UpstreamAuthError,
         2003: errors.UpstreamUnavailable,
         1205: errors.UpstreamTimeout,
+        3024: errors.UpstreamTimeout,  # max_execution_time exceeded
     }
     for errno, expected in cases.items():
         caught = classify.mysql_error(_MySQLError(errno), "mysql query failed")

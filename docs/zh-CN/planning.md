@@ -789,7 +789,7 @@ Management API 只发 `GET`，读取队列深度、消费者数量、未确认�
 
 ### 6.6 危险与高开销命令
 
-绝对规则：即使命令通过了 6.3 的只读白名单，只要属于"管理/变更类"或"只读但开销不可控"，也一律拒绝。拒绝码 `DANGEROUS_OPERATION`。这条规则没有配置、环境变量或 target 开关可以放开；以后只允许按目标"再收紧"，不允许放宽。
+绝对规则：即使命令通过了 6.3 的只读白名单，只要属于"管理/变更类"或"只读但开销不可控"，也一律拒绝；拒绝码 `DANGEROUS_OPERATION`。这条规则没有环境变量或 target 开关可以放开；唯一例外是「无 WHERE 的排序/去重/聚合」这组**形状规则**：它由系统配置 `mysql_relax_unbounded_shape` 控制（默认 0 = 保持拒绝），放开后由会话级 `max_execution_time`、`sql_select_limit` 与每 target 并发上限兜底，决策记录见 [ADR 0001](adr/0001-mysql-shape-guard-relaxation.md)。该开关是迁移期临时物，计划 30 天后连同形状规则一起移除；其余条目仍然只允许收紧。
 
 判定分两类：
 
@@ -807,7 +807,7 @@ Management API 只发 `GET`，读取队列深度、消费者数量、未确认�
 
 | 组件 | 拒绝：管理/变更类 | 拒绝：高开销/放大类 | 允许的替代 |
 |---|---|---|---|
-| MySQL | `SET`、`FLUSH`、`RESET`、`PURGE`、`KILL`、`ANALYZE`、`OPTIMIZE`、`CHECK`、`REPAIR`、`CHECKSUM TABLE`、`LOCK`/`UNLOCK`、`HANDLER`、`CALL`、`LOAD`/`CACHE INDEX`、`INSTALL`/`UNINSTALL`、`GRANT`/`REVOKE`、DDL、`SHUTDOWN`、`STOP/START REPLICA`、`CHANGE MASTER`；`information_schema`、`performance_schema`、`mysql`、`sys` 等系统库一律拒绝 | `EXPLAIN ANALYZE`（会真正执行）、`SELECT SLEEP()`/`BENCHMARK()`/`GET_LOCK()`/`RELEASE_LOCK()`、无 WHERE 却带 `ORDER BY`/`GROUP BY`/`DISTINCT`/聚合的 SELECT、`FOR UPDATE`/`LOCK IN SHARE MODE` | 先 `mysql_tables`/`mysql_describe` 看结构；查询补 WHERE 与 LIMIT；用不带 ANALYZE 的 `mysql_explain` 看计划 |
+| MySQL | `SET`、`FLUSH`、`RESET`、`PURGE`、`KILL`、`ANALYZE`、`OPTIMIZE`、`CHECK`、`REPAIR`、`CHECKSUM TABLE`、`LOCK`/`UNLOCK`、`HANDLER`、`CALL`、`LOAD`/`CACHE INDEX`、`INSTALL`/`UNINSTALL`、`GRANT`/`REVOKE`、DDL、`SHUTDOWN`、`STOP/START REPLICA`、`CHANGE MASTER`；`information_schema`、`performance_schema`、`mysql`、`sys` 等系统库一律拒绝 | `EXPLAIN ANALYZE`（会真正执行）、`SELECT SLEEP()`/`BENCHMARK()`/`GET_LOCK()`/`RELEASE_LOCK()`、无 WHERE 却带 `ORDER BY`/`GROUP BY`/`DISTINCT`/聚合的 SELECT（形状规则，可由系统配置 `mysql_relax_unbounded_shape` 放开，见 ADR 0001）、`RAND()`、`FOR UPDATE`/`LOCK IN SHARE MODE` | 先 `mysql_tables`/`mysql_describe` 看结构；查询补 WHERE 与 LIMIT；用不带 ANALYZE 的 `mysql_explain` 看计划 |
 | Mongo | 写与管理命令（6.3 已拒）、`fsyncLock`/`fsyncUnlock`、`replSet*`、`shutdown`、`killOp`、`setParameter`、`compact`、`validate` | `$where`、`$function`、`$accumulator`（JS 执行）、`allowDiskUse: true`、`hint`、`find` 空过滤、`$group`/`$lookup` 前没有 `$match` | `mongo_collections` 看集合；先 `$match` 收口再 `$group`/`$lookup`；`limit` 与 `maxTimeMS` 由服务端强制 |
 | Redis | `CONFIG`、`DEBUG`、`SCRIPT`、`FUNCTION`、`EVAL`/`EVALSHA`、`ACL`、`CLIENT`、`SHUTDOWN`、`REPLICAOF`/`SLAVEOF`、`FAILOVER`、`PSYNC`、`SAVE`/`BGSAVE`/`BGREWRITEAOF`、`WAIT`、`MULTI`/`EXEC`/`DISCARD`、`MONITOR`、`SUBSCRIBE`/`PSUBSCRIBE`、`PUBLISH`、`FLUSHALL`/`FLUSHDB`、`SWAPDB`、`MIGRATE`、`RESTORE`、`SORT`、`KEYS`、`CLUSTER` | 无界范围（`LRANGE 0 -1`、`ZRANGE 0 -1`、`SMEMBERS` 全量）一律拒绝；有界范围先用 `LLEN`/`SCARD`/`ZCARD` 探测，超过 `max_rows` 拒绝；`SCAN COUNT` ≤ 200；`SLOWLOG GET` count ≤ `max_rows` | `redis_scan` 游标分页；`redis_get` 单 key；先探测长度再取范围 |
 | Elasticsearch | 非白名单方法/路径（6.3）、`_scripts`、`_snapshot`、`_cluster/settings`、`_nodes` 写、`_tasks` 写、`_reindex`、`_bulk` | 请求体含 `script`、`script_fields`、`scripted_metric`、`runtime_mappings`；`from + size > 10000`；`track_total_hits: true`；`size > max_rows`；`terms` 聚合 `size > 100`；索引 `_all`/`*` | `es_mapping` 看结构；用 `_count` 代替取全量；分页窗口内翻页 |

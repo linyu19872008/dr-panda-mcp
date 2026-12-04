@@ -512,7 +512,7 @@ async def test_settings_page_and_update(runtime: Runtime) -> None:
     stored = await runtime.store.get_settings()
     assert stored["audit_retention_days"] == "30"
     assert stored["target_max_concurrency"] == "5"
-    assert len(stored) == 19
+    assert len(stored) == 20
     assert invalid.status_code == 400
 
 

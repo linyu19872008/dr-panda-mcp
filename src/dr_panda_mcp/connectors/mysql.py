@@ -22,17 +22,26 @@ SETUP_STATEMENTS = (
 )
 
 
+def session_setup_statements(target: Target) -> list[str]:
+    """每次连接后要执行的会话级兜底：事务只读、语句超时、返回行数上限。
+
+    集成脚本 ``scripts/integration/check_max_execution_time.py`` 直接复用这组语句，
+    确保它验证的正是生产路径实际下发的设置。
+    """
+    timeout = base.timeout_seconds(target)
+    return [
+        "SET SESSION TRANSACTION READ ONLY",
+        f"SET SESSION max_execution_time = {int(timeout * 1000)}",
+        f"SET SESSION sql_select_limit = {base.max_rows(target)}",
+    ]
+
+
 class _MySQLClient:
     def __init__(self, target: Target) -> None:
         self.target = target
 
     def _setup(self) -> list[str]:
-        timeout = base.timeout_seconds(self.target)
-        return [
-            "SET SESSION TRANSACTION READ ONLY",
-            f"SET SESSION max_execution_time = {int(timeout * 1000)}",
-            f"SET SESSION sql_select_limit = {base.max_rows(self.target)}",
-        ]
+        return session_setup_statements(self.target)
 
     async def ping(self) -> None:
         try:

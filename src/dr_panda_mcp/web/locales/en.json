@@ -869,5 +869,10 @@
   "DB {db} · 前缀 {prefix}": "DB {db} · prefix {prefix}",
   "DB {db}": "DB {db}",
   "允许切换的 DB（一行一个；空=仅默认 DB）": "Switchable DBs (one per line; empty = default DB only)",
-  "默认 DB 始终可用；这里只追加允许切换的 DB。": "The default DB is always available; list additional DBs here."
+  "默认 DB 始终可用；这里只追加允许切换的 DB。": "The default DB is always available; list additional DBs here.",
+  "MySQL 放开无界排序/聚合": "MySQL: relax unbounded sort/aggregate",
+  "MySQL 闸门": "MySQL guard",
+  "下一次 MySQL 调用": "Next MySQL call",
+  "开关": "Switch",
+  "0=保持收紧（默认）：无 WHERE 的 ORDER BY / GROUP BY / DISTINCT / 聚合仍被拒绝；1=放开，改由会话 max_execution_time、sql_select_limit 与每 target 并发上限兜底。每次切换都会写入配置审计，记录操作人。": "0 = keep strict (default): ORDER BY / GROUP BY / DISTINCT / aggregates without WHERE stay rejected; 1 = allow them, bounded by the session max_execution_time, sql_select_limit and the per-target concurrency limit. Each switch change is written to the settings audit trail with the operator."
 }
