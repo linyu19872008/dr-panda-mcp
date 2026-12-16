@@ -13,7 +13,7 @@
 
 # DrPanda MCP
 
-A **read-only MCP service** for production troubleshooting (current **1.16.1**).
+A **read-only MCP service** for production troubleshooting (current **1.16.2**).
 
 Register **10 component types** (MySQL, MongoDB, Elasticsearch, Redis, GitLab, RabbitMQ, Kafka, CLS, Nacos, Jenkins) — addresses, credentials and allowed scope — in a web console. MCP clients such as Cursor, Codex and DeepSeek Harness call `/mcp` over Streamable HTTP; models only use read-only tools by `environment` + `target` name.
 
@@ -119,7 +119,7 @@ Health check:
 
 ```bash
 curl -fsS http://127.0.0.1:8111/healthz
-# {"ok":true,"version":"1.16.1","db":"ok"}
+# {"ok":true,"version":"1.16.2","db":"ok"}
 ```
 
 ### Optional dependencies
@@ -156,7 +156,7 @@ sudo ./scripts/setup.sh service --dir /opt/dr-panda-mcp
 ./scripts/setup.sh start --dir /opt/dr-panda-mcp
 ```
 
-It also supports PyPI installation (`--method pypi --version 1.16.1`), health checks, upgrades and a dedicated `drpanda` systemd user. See [docs/deployment.md](docs/deployment.md) for details.
+It also supports PyPI installation (`--method pypi --version 1.16.2`), health checks, upgrades and a dedicated `drpanda` systemd user. See [docs/deployment.md](docs/deployment.md) for details.
 
 ---
 
@@ -211,13 +211,21 @@ Authorization = "Bearer <token>"
 
 ### DeepSeek Harness
 
-**Recommended:** install the carrier plugin [`dsh-dr-panda-mcp`](https://github.com/linyu19872008/dsh-dr-panda-mcp) from the plugin market or via CLI:
+Use DrPanda for read-only production troubleshooting inside DeepSeek Harness: install the plugin, enter the MCP URL and token, then ask the agent to investigate logs, data, caches, queues, and configuration by environment/target. Credentials never reach the model.
+
+**Recommended:** install [`dsh-dr-panda-mcp`](https://github.com/linyu19872008/dsh-dr-panda-mcp) from the plugin marketplace (search for `dsh-dr-panda-mcp`) or via CLI:
 
 ```bash
 dsh plugin --profile web add github:linyu19872008/dsh-dr-panda-mcp
 ```
 
-Restart DSH, open **Plugins → dsh-dr-panda-mcp** (or **Settings → DrPanda MCP**), save the MCP URL and a Bearer token from **My account**, then call `mcp__drpanda__systems_status`. Use `drpanda_mcp_doctor` if the bridge fails. For CI/headless, `DR_PANDA_MCP_URL` / `DR_PANDA_MCP_TOKEN` env vars still work.
+Restart DSH and open **Plugins → dsh-dr-panda-mcp** (or **Settings → DrPanda MCP**):
+
+1. Enter the MCP URL (default `http://127.0.0.1:8111/mcp`; if DSH runs on another host, use an address reachable from it);
+2. Paste the MCP token shown on the setup completion page, or sign in and create a Bearer token under **My account → MCP access**;
+3. Save, click **Test connection**, then call `mcp__drpanda__systems_status` in a chat to discover registered environments/targets — or simply ask the agent to investigate (e.g. "check recent errors on `<target>` in `<environment>` and correlate logs and database data to find root cause").
+
+Register targets in the DrPanda console and test their connections first; otherwise the tools work but have nothing to query. If the bridge fails, call `drpanda_mcp_doctor` and follow its next steps; right after a restart, tools may appear a little later as the bridge reconnects. For CI/headless, `DR_PANDA_MCP_URL` / `DR_PANDA_MCP_TOKEN` env vars still work. See the [`dsh-dr-panda-mcp` README](https://github.com/linyu19872008/dsh-dr-panda-mcp/blob/main/README.md) for the complete plugin guide.
 
 Manual patch (without the plugin) still works: use `serverName = drpanda`; model-side tool names look like:
 

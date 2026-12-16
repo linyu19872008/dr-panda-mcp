@@ -6,6 +6,12 @@
 
 ## [Unreleased]
 
+## [1.16.2] - 2026-12-16
+
+### 变更
+
+- DeepSeek Harness 接入引导：README 补充安装 `dsh-dr-panda-mcp`、配置 MCP URL 与 Token、登记排查目标并开始只读排障的步骤；首次安装完成页、Token 创建成功页和「我的」新 Token 弹窗增加插件接入提示。
+
 ## [1.16.1] - 2026-12-04
 
 ### 修复

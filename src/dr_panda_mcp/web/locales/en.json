@@ -374,6 +374,7 @@
   "密码已修改，请重新登录": "Password changed; please sign in again",
   "MCP Token 已生成": "MCP token generated",
   "MCP 访问": "MCP access",
+  "在 DeepSeek Harness 中使用：从插件市场安装 dsh-dr-panda-mcp，在插件页填入 DrPanda MCP 地址（默认 http://127.0.0.1:8111/mcp）与上方 Token 即可开始对话排查。": "Use it in DeepSeek Harness: install dsh-dr-panda-mcp from the plugin marketplace, then enter the DrPanda MCP URL (default http://127.0.0.1:8111/mcp) and the token above on its plugin page to start troubleshooting in chat.",
   "每个 Token 独立有效，删除后立即失效。": "Each token is independent; deleting one invalidates it immediately.",
   "+ 生成新 Token": "+ Generate new token",
   "还没有 MCP Token": "No MCP tokens yet",
