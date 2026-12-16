@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.16.2] - 2026-12-16
+
+### Changed
+
+- DeepSeek Harness onboarding: README now walks through installing `dsh-dr-panda-mcp`, configuring the MCP URL and token, registering targets, and starting read-only troubleshooting. The setup completion page, token-created page, and new-token dialog now remind users how to connect the plugin.
+
 ## [1.16.1] - 2026-12-04
 
 ### Fixed

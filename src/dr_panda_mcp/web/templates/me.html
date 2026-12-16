@@ -162,6 +162,7 @@
       </div>
     </div>
     <div class="alert alert--warning"><div class="alert__body"><strong>{{ t('只显示一次') }}</strong><span class="alert__detail">{{ t('请把它配置到对应客户端；丢失后只能删除并重新生成。') }}</span></div></div>
+    <p class="field__hint">{{ t('在 DeepSeek Harness 中使用：从插件市场安装 dsh-dr-panda-mcp，在插件页填入 DrPanda MCP 地址（默认 http://127.0.0.1:8111/mcp）与上方 Token 即可开始对话排查。') }}</p>
     {% else %}
     <h2 id="token-create-title">{{ t('生成新 Token') }}</h2>
     <p class="field__hint">{{ t('名称可选，用于区分 Cursor、Codex 等客户端。') }}</p>

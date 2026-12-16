@@ -13,7 +13,7 @@
 
 # DrPanda MCP
 
-面向线上故障排查的**只读 MCP 服务**（当前 **1.16.1**）。
+面向线上故障排查的**只读 MCP 服务**（当前 **1.16.2**）。
 
 在网页里登记 **10 类**排查目标（MySQL、MongoDB、Elasticsearch、Redis、GitLab、RabbitMQ、Kafka、CLS、Nacos、Jenkins）的地址、凭证和允许范围；Cursor / Codex / DeepSeek Harness 等通过 Streamable HTTP 调用 `/mcp`，模型只能按 `environment` + `target` 使用只读工具。
 
@@ -119,7 +119,7 @@ http://127.0.0.1:8111/
 
 ```bash
 curl -fsS http://127.0.0.1:8111/healthz
-# {"ok":true,"version":"1.16.1","db":"ok"}
+# {"ok":true,"version":"1.16.2","db":"ok"}
 ```
 
 ### 可选依赖
@@ -156,7 +156,7 @@ sudo ./scripts/setup.sh service --dir /opt/dr-panda-mcp
 ./scripts/setup.sh start --dir /opt/dr-panda-mcp
 ```
 
-也支持 PyPI 安装（`--method pypi --version 1.16.1`）、健康检查、升级和专用 `drpanda` systemd 用户。详见 [docs/zh-CN/deployment.md](docs/zh-CN/deployment.md)。
+也支持 PyPI 安装（`--method pypi --version 1.16.2`）、健康检查、升级和专用 `drpanda` systemd 用户。详见 [docs/zh-CN/deployment.md](docs/zh-CN/deployment.md)。
 
 ---
 
@@ -211,13 +211,21 @@ Authorization = "Bearer <token>"
 
 ### DeepSeek Harness
 
-**推荐：** 从插件市场或 CLI 安装 carrier 插件 [`dsh-dr-panda-mcp`](https://github.com/linyu19872008/dsh-dr-panda-mcp)：
+在 DeepSeek Harness 里用 DrPanda 做只读线上排障：安装插件并填入 MCP URL 与 Token 后，直接让 Agent 按环境/目标查日志、数据库、缓存、消息队列与配置，定位根因；生产凭证不会下发给模型。
+
+**推荐：** 从插件市场安装（搜索 `dsh-dr-panda-mcp`）或通过 CLI 安装 [`dsh-dr-panda-mcp`](https://github.com/linyu19872008/dsh-dr-panda-mcp)：
 
 ```bash
 dsh plugin --profile web add github:linyu19872008/dsh-dr-panda-mcp
 ```
 
-重启 DSH，打开 **插件 → dsh-dr-panda-mcp**（或 **设置 → DrPanda MCP**），填写 MCP URL 与「我的」页面的 Bearer Token 并保存，再调用 `mcp__drpanda__systems_status`。桥接失败时先调 `drpanda_mcp_doctor`。CI/无界面场景仍可用环境变量 `DR_PANDA_MCP_URL` / `DR_PANDA_MCP_TOKEN`。
+重启 DSH，打开 **插件 → dsh-dr-panda-mcp**（或 **设置 → DrPanda MCP**）：
+
+1. 填写 MCP URL（本机默认 `http://127.0.0.1:8111/mcp`；DSH 不在本机时填 DSH 可访问的地址）；
+2. 粘贴 DrPanda 首次安装完成页显示的 MCP Token，或登录后到 **我的 → MCP 访问** 创建 Bearer Token；
+3. 保存并点 **测试连接**，然后在对话里调用 `mcp__drpanda__systems_status` 查看已登记环境/目标，或直接让 Agent 排查（例如“查一下 `<environment>` 的 `<target>` 最近报错，结合日志和数据库定位根因”）。
+
+还没登记目标时，先在 DrPanda 控制台新建目标并测试连接；否则工具虽然可用，也没有可查询的对象。桥接失败时先调 `drpanda_mcp_doctor`，按提示处理；刚重启/DrPanda 尚未就绪时工具可能稍后随重连出现。CI/无界面场景仍可用环境变量 `DR_PANDA_MCP_URL` / `DR_PANDA_MCP_TOKEN`。更完整的插件使用说明见 [`dsh-dr-panda-mcp` README](https://github.com/linyu19872008/dsh-dr-panda-mcp/blob/main/README.zh.md)。
 
 不装插件时仍可手写 patch：`serverName` 使用 `drpanda`，模型侧工具名形如：
 
